@@ -1,36 +1,43 @@
 <template>
-    <div class="dashboard">
-        <h1 class="dashboard-title">Dashboard GRH</h1>
+    <div class="main-layout">
+        <Sidebar />
         
-        <div v-if="loading" class="loading">
-            Chargement des données...
-        </div>
-        
-        <div v-else class="stats-grid">
-            <div class="stat-card">
-                <h2>Produits</h2>
-                <p class="stat-number">{{ products.length }}</p>
-            </div>
-            
-            <div class="stat-card">
-                <h2>Entrepôts</h2>
-                <p class="stat-number">{{ warehouses.length }}</p>
-            </div>
-            
-            <div class="stat-card">
-                <h2>Congés</h2>
-                <p class="stat-number">{{ holidays.length }}</p>
-            </div>
-            
-            <div class="stat-card">
-                <h2>Notes de frais</h2>
-                <p class="stat-number">{{ expenseReports.length }}</p>
+        <div class="content">
+            <div class="dashboard">
+                <h1 class="dashboard-title">Dashboard GRH</h1>
+                
+                <div v-if="loading" class="loading">
+                    Chargement des données...
+                </div>
+                
+                <div v-else class="stats-grid">
+                    <div class="stat-card">
+                        <h2>Produits</h2>
+                        <p class="stat-number">{{ products.length }}</p>
+                    </div>
+                    
+                    <div class="stat-card">
+                        <h2>Entrepôts</h2>
+                        <p class="stat-number">{{ warehouses.length }}</p>
+                    </div>
+                    
+                    <div class="stat-card">
+                        <h2>Congés</h2>
+                        <p class="stat-number">{{ holidays.length }}</p>
+                    </div>
+                    
+                    <div class="stat-card">
+                        <h2>Notes de frais</h2>
+                        <p class="stat-number">{{ expenseReports.length }}</p>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 </template>
 <script setup>
 import { ref, onMounted } from 'vue'
+import Sidebar from '@/components/Backoffice/Sidebar.vue'
 import { getProducts, getWarehouses, getHolidays, getExpenseReports } from '@/services/Backoffice/dolibarrService'
 
 const products = ref([])
@@ -53,6 +60,15 @@ onMounted(async () => {
 })
 </script>
 <style scoped>
+.main-layout {
+    display: flex;
+}
+
+.content {
+    flex: 1;
+    margin-left: 250px;
+}
+
 .dashboard {
     padding: 2rem;
     max-width: 1200px;
@@ -63,6 +79,25 @@ onMounted(async () => {
     font-size: 2rem;
     margin-bottom: 2rem;
     color: #333;
+}
+
+.actions-section {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 2rem;
+}
+
+.action-btn {
+    padding: 0.75rem 1.5rem;
+    background-color: #3498db;
+    color: white;
+    text-decoration: none;
+    border-radius: 4px;
+    font-weight: 500;
+}
+
+.action-btn:hover {
+    background-color: #2980b9;
 }
 
 .loading {

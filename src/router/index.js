@@ -1,17 +1,52 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import DashboardView from '../views/Backoffice/DashboardView.vue'
+import LoginView from '../views/Backoffice/LoginView.vue'
+import ImportDataView from '../views/Backoffice/ImportDataView.vue'
+import ResetDataView from '../views/Backoffice/ResetDataView.vue'
+
 
 const routes = [
   {
     path: '/',
+    name: 'Login',
+    component: LoginView
+  },
+  {
+    path: '/Dashboard',
     name: 'Dashboard',
-    component: DashboardView
+    component: DashboardView,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/Import',
+    name: 'Import',
+    component: ImportDataView,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/Reset',
+    name: 'Reset',
+    component: ResetDataView,
+    meta: { requiresAuth: true }
   }
 ]
 
 const router = createRouter({
   history: createWebHistory(),
   routes
+})
+
+// Guard de route pour protéger les pages
+router.beforeEach((to, from, next) => {
+  const isAuthenticated = localStorage.getItem('isAuthenticated') === 'true'
+  
+  if (to.meta.requiresAuth && !isAuthenticated) {
+    next('/login')
+  } else if (to.path === '/login' && isAuthenticated) {
+    next('/')
+  } else {
+    next()
+  }
 })
 
 export default router

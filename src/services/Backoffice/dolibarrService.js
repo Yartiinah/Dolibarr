@@ -88,7 +88,32 @@ export async function getExpenseReports() {
     const data = await response.json()
     return data
   } catch (error) {
-    console.error('Erreur lors de la récupération des notes de frais:', error)
+    console.error('Adresse lors de la récupération des notes de frais:', error)
+    throw error
+  }
+}
+
+export async function login(username, password) {
+  try {
+    const response = await fetch(`${API_BASE_URL}/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        login: username,
+        password: password
+      })
+    })
+    
+    if (!response.ok) {
+      throw new Error(`Erreur de connexion: ${response.status}`)
+    }
+    
+    const data = await response.json()
+    return data
+  } catch (error) {
+    console.error('Erreur lors de la connexion:', error)
     throw error
   }
 }
