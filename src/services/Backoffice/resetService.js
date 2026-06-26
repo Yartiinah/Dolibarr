@@ -50,6 +50,12 @@ async function deleteSalary(id) {
     })
     if (!response.ok && response.status !== 404) {
       console.warn(`Erreur suppression salaire ${id}: ${response.status}`)
+      // Si 403 ou 405, c'est probablement que Dolibarr n'autorise pas la suppression via API
+      if (response.status === 403 || response.status === 405) {
+        console.warn(`Dolibarr n'autorise probablement pas la suppression de salaires via l'API`)
+      }
+    } else if (response.status === 404) {
+      console.log(`Salaire ${id} non trouvé, ignoré`)
     }
   } catch (error) {
     console.warn('Erreur suppression salaire:', error)
@@ -253,6 +259,9 @@ export async function resetAllData() {
   // 2. Supprimer les salaires
   const salaries = await getAllSalaries()
   console.log('Salaires à supprimer:', salaries.length)
+  salaries.forEach((s, i) => {
+    console.log(`Salaire ${i}: ID=${s.id}, rowid=${s.rowid}, ref=${s.ref}, label=${s.label}`)
+  })
   for (const salary of salaries) {
     const id = salary.id || salary.rowid
     await deleteSalary(id)

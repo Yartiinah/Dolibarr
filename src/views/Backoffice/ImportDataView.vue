@@ -139,15 +139,13 @@ const handleFileSelect = (type, event) => {
   reader.onload = (e) => {
     try {
       if (type === 'employee') {
-        previewDataEmployee.value = parseEmployeeCSV(e.target.result)
-        if (previewDataEmployee.value.length > 0) {
-          headersEmployee.value = Object.keys(previewDataEmployee.value[0])
-        }
+        const parsed = parseEmployeeCSV(e.target.result)
+        headersEmployee.value = parsed.headers
+        previewDataEmployee.value = parsed.data
       } else {
-        previewDataSalary.value = parseSalaryCSV(e.target.result)
-        if (previewDataSalary.value.length > 0) {
-          headersSalary.value = Object.keys(previewDataSalary.value[0])
-        }
+        const parsed = parseSalaryCSV(e.target.result)
+        headersSalary.value = parsed.headers
+        previewDataSalary.value = parsed.data
       }
     } catch (err) {
       if (type === 'employee') {
@@ -178,13 +176,15 @@ const importAllData = async () => {
   let totalFail = 0
   
   // Importer les employés si fichier sélectionné
+  let refEmployeToId = {}
   if (selectedFileEmployee.value && previewDataEmployee.value.length > 0) {
     loadingEmployee.value = true
     messageEmployee.value = ''
     errorEmployee.value = ''
     
     try {
-      const results = await importEmployeesBatch(previewDataEmployee.value)
+      const { results, refEmployeToId: mapping } = await importEmployeesBatch(previewDataEmployee.value)
+      refEmployeToId = mapping
       const successCount = results.filter(r => r.success).length
       const failCount = results.filter(r => !r.success).length
       totalSuccess += successCount
@@ -204,7 +204,7 @@ const importAllData = async () => {
     errorSalary.value = ''
     
     try {
-      const results = await importSalariesBatch(previewDataSalary.value)
+      const results = await importSalariesBatch(previewDataSalary.value, refEmployeToId)
       const successCount = results.filter(r => r.success).length
       const failCount = results.filter(r => !r.success).length
       totalSuccess += successCount

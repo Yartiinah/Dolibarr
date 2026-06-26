@@ -32,7 +32,7 @@ const password = ref('')
 const error = ref('')
 const loading = ref(false)
 
-const DEFAULT_PASSWORD = 'admin1234' // Mot de passe par défaut de Dolibarr
+const DEFAULT_PASSWORD = 'admin' // Mot de passe par défaut de Dolibarr
 
 onMounted(() => {
   // Pré-remplir le mot de passe par défaut

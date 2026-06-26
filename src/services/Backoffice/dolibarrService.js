@@ -1,14 +1,8 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
 const DOL_API_KEY = import.meta.env.VITE_DOL_API_KEY
 
-/**
- * Raccourci pour générer les headers obligatoires de Dolibarr
- * @returns {Object} Les headers contenant la clé API
- */
+// Headers obligatoires pour chaque appel API Dolibarr
 function getHeaders() {
-  if (!DOL_API_KEY) {
-    console.error("Clé API Dolibarr manquante dans le fichier .env (VITE_DOL_API_KEY)")
-  }
   return {
     'DOLAPIKEY': DOL_API_KEY,
     'Accept': 'application/json',
@@ -16,104 +10,55 @@ function getHeaders() {
   }
 }
 
-/**
- * Récupère la liste complète des produits et services
- * @returns {Promise<Array>} La liste des produits
- */
+// Récupérer tous les utilisateurs (employés)
+export async function getUsers() {
+  const response = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getUsers: ${response.status}`)
+  return await response.json()
+}
 
+// Récupérer tous les salaires
+export async function getSalaries() {
+  const response = await fetch(`${API_BASE_URL}/salaries`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getSalaries: ${response.status}`)
+  return await response.json()
+}
+
+// Récupérer tous les produits
 export async function getProducts() {
-  try {
-    const response = await fetch(`${API_BASE_URL}/products`, {
-      headers: getHeaders()
-    })
-    
-    if (!response.ok) {
-      throw new Error(`Erreur lors de la récupération des produits: ${response.status}`)
-    }
-    
-    const data = await response.json()
-    return data
-  } catch (error) {
-    console.error('Erreur lors de la récupération des produits:', error)
-    throw error
-  }
+  const response = await fetch(`${API_BASE_URL}/products`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getProducts: ${response.status}`)
+  return await response.json()
 }
 
+// Récupérer tous les entrepôts
 export async function getWarehouses() {
-  try {
-    const response = await fetch(`${API_BASE_URL}/warehouses`, {
-      headers: getHeaders()
-    })
-    
-    if (!response.ok) {
-      throw new Error(`Erreur lors de la récupération des entrepôts: ${response.status}`)
-    }
-    
-    const data = await response.json()
-    return data
-  } catch (error) {
-    console.error('Erreur lors de la récupération des entrepôts:', error)
-    throw error
-  }
+  const response = await fetch(`${API_BASE_URL}/warehouses`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getWarehouses: ${response.status}`)
+  return await response.json()
 }
 
+// Récupérer tous les congés
 export async function getHolidays() {
-  try {
-    const response = await fetch(`${API_BASE_URL}/holidays`, {
-      headers: getHeaders()
-    })
-    
-    if (!response.ok) {
-      throw new Error(`Erreur lors de la récupération des congés: ${response.status}`)
-    }
-    
-    const data = await response.json()
-    return data
-  } catch (error) {
-    console.error('Erreur lors de la récupération des congés:', error)
-    throw error
-  }
+  const response = await fetch(`${API_BASE_URL}/holidays`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getHolidays: ${response.status}`)
+  return await response.json()
 }
 
+// Récupérer toutes les notes de frais
 export async function getExpenseReports() {
-  try {
-    const response = await fetch(`${API_BASE_URL}/expensereports`, {
-      headers: getHeaders()
-    })
-    
-    if (!response.ok) {
-      throw new Error(`Erreur lors de la récupération des notes de frais: ${response.status}`)
-    }
-    
-    const data = await response.json()
-    return data
-  } catch (error) {
-    console.error('Adresse lors de la récupération des notes de frais:', error)
-    throw error
-  }
+  const response = await fetch(`${API_BASE_URL}/expensereports`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getExpenseReports: ${response.status}`)
+  return await response.json()
 }
 
+// Connexion utilisateur
 export async function login(username, password) {
-  try {
-    const response = await fetch(`${API_BASE_URL}/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        login: username,
-        password: password
-      })
-    })
-    
-    if (!response.ok) {
-      throw new Error(`Erreur de connexion: ${response.status}`)
-    }
-    
-    const data = await response.json()
-    return data
-  } catch (error) {
-    console.error('Erreur lors de la connexion:', error)
-    throw error
-  }
+  const response = await fetch(`${API_BASE_URL}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ login: username, password })
+  })
+  if (!response.ok) throw new Error(`Erreur login: ${response.status}`)
+  return await response.json()
 }

@@ -14,12 +14,12 @@
           <p>Cette action est irréversible. Les données suivantes seront supprimées :</p>
           <ul>
             <li>Employés (sauf admin)</li>
-            <li>Salaires</li>
             <li>Produits</li>
-            <li>Entrepôts</li>
+            <li>Entrepôts (sauf entrepôt système si protégé)</li>
             <li>Congés</li>
             <li>Notes de frais</li>
           </ul>
+          <p><strong>Note :</strong> Les salaires ne peuvent pas être supprimés via l'API Dolibarr (restriction serveur). Ils seront conservés.</p>
           <p>Les configurations Dolibarr (llx_const, llx_user admin) seront conservées.</p>
         </div>
         
