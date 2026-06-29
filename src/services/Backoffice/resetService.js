@@ -63,6 +63,40 @@ async function deleteSalary(id) {
 }
 
 /**
+ * Supprimer un paiement de salaire via API
+ */
+async function deleteSalaryPayment(id) {
+  try {
+    const response = await fetch(`${API_BASE_URL}/salarypayments/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    })
+    if (!response.ok && response.status !== 404) {
+      console.warn(`Erreur suppression paiement salaire ${id}: ${response.status}`)
+    } else if (response.status === 404) {
+      console.log(`Paiement salaire ${id} non trouvé, ignoré`)
+    }
+  } catch (error) {
+    console.warn('Erreur suppression paiement salaire:', error)
+  }
+}
+
+/**
+ * Récupérer tous les paiements de salaires
+ */
+async function getAllSalaryPayments() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/salarypayments`, {
+      headers: getHeaders()
+    })
+    return await response.json()
+  } catch (error) {
+    console.error('Erreur récupération paiements salaires:', error)
+    return []
+  }
+}
+
+/**
  * Supprimer un produit via API
  */
 async function deleteProduct(id) {
@@ -256,19 +290,25 @@ export async function resetAllData() {
     }
   }
 
-  // 2. Supprimer les salaires
-  const salaries = await getAllSalaries()
-  console.log('Salaires à supprimer:', salaries.length)
-  salaries.forEach((s, i) => {
-    console.log(`Salaire ${i}: ID=${s.id}, rowid=${s.rowid}, ref=${s.ref}, label=${s.label}`)
-  })
-  for (const salary of salaries) {
-    const id = salary.id || salary.rowid
-    await deleteSalary(id)
+  // 2. Supprimer les paiements de salaires
+  const salaryPayments = await getAllSalaryPayments()
+  console.log('Paiements de salaires à supprimer:', salaryPayments.length)
+  for (const payment of salaryPayments) {
+    const id = payment.id || payment.rowid
+    await deleteSalaryPayment(id)
     deletedCount++
   }
 
-  // 3. Supprimer les produits
+  // 3. Supprimer les salaires (LIMITATION API: Dolibarr ne permet pas la suppression via API)
+  // Les salaires seront ignorés dans le Dashboard et ListeSalariesView
+  const salaries = await getAllSalaries()
+  console.log('Salaires détectés:', salaries.length, '(non supprimés - limitation API Dolibarr)')
+  salaries.forEach((s, i) => {
+    console.log(`Salaire ${i}: ID=${s.id}, fk_user=${s.fk_user}, label=${s.label}`)
+  })
+  // On ne supprime pas les salaires car l'API retourne 404
+
+  // 4. Supprimer les produits
   const products = await getAllProducts()
   console.log('Produits à supprimer:', products.length)
   for (const product of products) {
@@ -277,7 +317,7 @@ export async function resetAllData() {
     deletedCount++
   }
 
-  // 4. Supprimer les entrepôts
+  // 5. Supprimer les entrepôts
   const warehouses = await getAllWarehouses()
   console.log('Entrepôts à supprimer:', warehouses.length)
   for (const warehouse of warehouses) {
@@ -286,7 +326,7 @@ export async function resetAllData() {
     deletedCount++
   }
 
-  // 5. Supprimer les congés
+  // 6. Supprimer les congés
   const holidays = await getAllHolidays()
   console.log('Congés à supprimer:', holidays.length)
   for (const holiday of holidays) {
@@ -295,7 +335,7 @@ export async function resetAllData() {
     deletedCount++
   }
 
-  // 6. Supprimer les notes de frais
+  // 7. Supprimer les notes de frais
   const expenseReports = await getAllExpenseReports()
   console.log('Notes de frais à supprimer:', expenseReports.length)
   for (const report of expenseReports) {

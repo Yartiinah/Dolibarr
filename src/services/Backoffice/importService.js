@@ -13,27 +13,95 @@ function getHeaders() {
 }
 
 /**
+ * Importer un paiement de salaire dans Dolibarr
+ * Utilise POST /salaries/{id}/payments
+ */
+export async function importSalaryPayment(paymentData) {
+  try {
+    const { fk_salary, datep, amount, label } = paymentData
+
+    if (!fk_salary) {
+      throw new Error('fk_salary manquant')
+    }
+
+    // Convertir la date string "YYYY-MM-DD" en timestamp Unix
+    let datepTs = datep
+    if (datepTs && typeof datepTs === 'string') {
+      // T12:00:00 évite le décalage de fuseau horaire qui décale la date d'un jour
+      const ts = Math.floor(new Date(datepTs + 'T12:00:00').getTime() / 1000)
+      if (!isNaN(ts)) datepTs = ts
+    }
+
+    const dataToSend = {
+      datep: datepTs,
+      datepaye: datepTs,
+      amount: amount,
+      amounts: { [fk_salary]: amount },
+      label: label || 'Paiement',
+      paiementtype: 6,
+      chid: fk_salary
+    }
+
+    console.log(`Paiement envoyé à POST /salaries/${fk_salary}/payments:`, dataToSend)
+    const response = await fetch(`${API_BASE_URL}/salaries/${fk_salary}/payments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(dataToSend)
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      console.error('Erreur API paiement salaire:', response.status, errorText)
+      throw new Error(`Erreur lors de l'import du paiement salaire: ${response.status}`)
+    }
+
+    const result = await response.json()
+    const resultId = typeof result === 'number' ? result : (result.id || result.rowid)
+    console.log('Paiement salaire créé dans llx_payment_salary - ID:', resultId)
+    return typeof result === 'number' ? { id: result } : result
+  } catch (error) {
+    console.error('Erreur importSalaryPayment:', error)
+    throw error
+  }
+}
+
+/**
  * Importer un salaire dans Dolibarr
- * @param {Object} salaryData - Données du salaire
- * @returns {Promise} Résultat de l'import
  */
 export async function importSalary(salaryData) {
   try {
-    console.log('Données salaire envoyées à Dolibarr:', salaryData)
+    const dataToSend = { ...salaryData }
+    const dateFields = ['datep', 'datesp', 'dateep']
+    dateFields.forEach(field => {
+      if (dataToSend[field] && typeof dataToSend[field] === 'string') {
+        // T12:00:00 évite le décalage de fuseau horaire qui décale la date d'un jour
+        const ts = Math.floor(new Date(dataToSend[field] + 'T12:00:00').getTime() / 1000)
+        if (!isNaN(ts)) {
+          dataToSend[field] = ts
+        }
+      }
+    })
+
+    console.log('Données salaire envoyées à Dolibarr:', dataToSend)
     const response = await fetch(`${API_BASE_URL}/salaries`, {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify(salaryData)
+      body: JSON.stringify(dataToSend)
     })
-    
+
     if (!response.ok) {
       const errorText = await response.text()
       console.error('Erreur API salaire:', response.status, errorText)
       throw new Error(`Erreur lors de l'import du salaire: ${response.status}`)
     }
-    
+
     const result = await response.json()
-    console.log('Salaire créé avec succès - ID retourné par Dolibarr:', result.id || result.rowid)
+    // Dolibarr retourne parfois l'ID directement comme entier brut
+    if (typeof result === 'number') {
+      console.log('Salaire créé avec succès - ID:', result)
+      return { id: result, rowid: result }
+    }
+    console.log('Salaire créé avec succès - ID:', result.id || result.rowid)
     return result
   } catch (error) {
     console.error('Erreur import salaire:', error)
@@ -43,137 +111,175 @@ export async function importSalary(salaryData) {
 
 /**
  * Importer plusieurs salaires en lot
- * @param {Array} salaries - Liste des salaires à importer
- * @param {Object} refEmployeToId - Mapping des correspondances employés
- * @returns {Promise} Résultat de l'import
+ * Regroupe les paiements par ref_salaire pour créer 1 salaire + N paiements
  */
 export async function importSalariesBatch(salaries, refEmployeToId = {}) {
   const results = []
-  
+
   console.log('Mapping ref_employe → ID reçu:', refEmployeToId)
-  
+
+  // Regrouper par ref_salaire : 1 entrée = 1 salaire avec ses paiements
+  const salaryMap = new Map()
   for (const salary of salaries) {
+    const ref = salary.ref_salaire
+    if (!salaryMap.has(ref)) {
+      salaryMap.set(ref, { salaryData: salary, payments: [] })
+    }
+    // Si ce salaire a un paiement partiel (datep + amount), l'ajouter
+    if (salary.datep && salary.amount) {
+      salaryMap.get(ref).payments.push({
+        datep: salary.datep,
+        amount: salary.amount,
+        label: salary.label || 'Paiement'
+      })
+    }
+  }
+
+  console.log(`Nombre de salaires distincts à traiter: ${salaryMap.size}`)
+
+  for (const [ref, { salaryData, payments }] of salaryMap) {
     try {
-      // Créer une copie propre pour chaque ligne afin d'éviter les fuites de données d'une ligne à l'autre
-      const finalSalaryData = { ...salary }
+      const finalSalaryData = { ...salaryData }
       let userId = null
-      
+
       if (finalSalaryData.ref_employe && isNaN(finalSalaryData.ref_employe)) {
-        const usersResponse = await fetch(`${API_BASE_URL}/users`, {
-          headers: getHeaders()
-        })
+        const usersResponse = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
         const users = await usersResponse.json()
         const user = users.find(u => u.login.toLowerCase() === finalSalaryData.ref_employe.toLowerCase())
         if (user) {
           userId = user.id
           console.log(`Conversion login "${finalSalaryData.ref_employe}" → ID "${userId}"`)
-        } else {
-          console.warn(`Login "${finalSalaryData.ref_employe}" non trouvé`)
         }
-      }
-      else if (finalSalaryData.ref_employe && refEmployeToId[finalSalaryData.ref_employe]) {
+      } else if (finalSalaryData.ref_employe && refEmployeToId[finalSalaryData.ref_employe]) {
         userId = refEmployeToId[finalSalaryData.ref_employe]
         console.log(`Conversion ref_employe "${finalSalaryData.ref_employe}" → ID "${userId}"`)
       }
-      
+
       if (userId) {
         finalSalaryData.fk_user = userId
       } else {
         console.warn(`Impossible de trouver l'ID pour ref_employe "${finalSalaryData.ref_employe}"`)
       }
-      
-      // Sécurité : S'assurer que le champ de date de paiement (datep) est bien propagé
-      if (!finalSalaryData.datep && finalSalaryData.datesp) {
-        finalSalaryData.datep = finalSalaryData.datesp // Repli sur date_debut si aucun paiement spécifique
-      }
 
-      const result = await importSalary(finalSalaryData)
-      results.push({ success: true, data: result })
+      // Montant total du salaire = colonne montant du CSV
+      if (finalSalaryData.montant) {
+        finalSalaryData.amount = parseFloat(finalSalaryData.montant.replace(',', '.'))
+      }
+      // Label du salaire = sans "- Paiement X"
+      finalSalaryData.label = `Salaire ${ref}`
+
+      // Créer le salaire principal (1 seul par ref_salaire)
+      const salaryResult = await importSalary(finalSalaryData)
+      results.push({ success: true, data: salaryResult, type: 'salary' })
+
+      const salaryId = typeof salaryResult === 'number'
+        ? salaryResult
+        : (salaryResult.id || salaryResult.rowid)
+
+      console.log(`Salaire ${ref} créé avec ID: ${salaryId}, montant total: ${finalSalaryData.amount}, paiements: ${payments.length}`)
+
+      // Créer chaque paiement lié à ce salaire
+      if (payments.length > 0 && salaryId) {
+        for (let i = 0; i < payments.length; i++) {
+          const p = payments[i]
+          try {
+            const paymentData = {
+              fk_salary: salaryId,
+              datep: p.datep,
+              amount: p.amount,
+              label: `Salaire ${ref} - Paiement ${i + 1}`
+            }
+            console.log(`Création paiement ${i + 1}/${payments.length} pour salaire ${ref}:`, paymentData)
+            const paymentResult = await importSalaryPayment(paymentData)
+            results.push({ success: true, data: paymentResult, type: 'payment' })
+          } catch (error) {
+            console.error(`Erreur création paiement ${i + 1} pour salaire ${ref}:`, error)
+            results.push({ success: false, error: error.message, type: 'payment' })
+          }
+        }
+      } else {
+        console.log(`Pas de paiement pour salaire ${ref} (pas encore payé)`)
+      }
     } catch (error) {
-      results.push({ success: false, error: error.message })
+      console.error(`Erreur import salaire ${ref}:`, error)
+      results.push({ success: false, error: error.message, type: 'salary' })
     }
   }
-  
+
   return results
 }
 
 /**
- * Parser un fichier CSV de salaires (Extraction stricte des dates de versement sans guillemets)
- * @param {string} csvContent - Contenu du fichier CSV
- * @returns {Object} { headers: Array, data: Array }
+ * Parser un fichier CSV de salaires
  */
 export function parseSalaryCSV(csvContent) {
   const lines = csvContent.split('\n')
   const headers = parseCSVLine(lines[0]).map(h => h.trim())
   const salaries = []
-  
+
   function convertDate(dateStr) {
     if (!dateStr) return null
     const cleanStr = dateStr.replace(/['"]/g, '').trim()
     const parts = cleanStr.split('/')
     if (parts.length === 3) {
       const year = parts[2].length === 2 ? `20${parts[2]}` : parts[2]
-      return `${year}-${parts[1]}-${parts[0]}` // YYYY-MM-DD
+      return `${year}-${parts[1]}-${parts[0]}`
     }
     return cleanStr
   }
-  
+
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i].trim()) continue
-    
+
     const values = parseCSVLine(lines[i])
     const salary = {}
-    
+
     headers.forEach((header, index) => {
       salary[header] = values[index]?.trim()
     })
-    
+
     if (salary.ref_employe) salary.fk_user = salary.ref_employe
     if (salary.montant) {
       salary.amount = salary.montant.replace(',', '.')
     }
-    
+
     if (salary.date_debut) salary.datesp = convertDate(salary.date_debut)
     if (salary.date_fin) salary.dateep = convertDate(salary.date_fin)
-    
+
     if (!salary.label && salary.ref_salaire) {
       salary.label = `Salaire ${salary.ref_salaire}`
     }
-    
+
     console.log(`🔍 Lecture colonne paiement brute pour ref ${salary.ref_salaire}:`, salary.paiement)
-    
+
     if (salary.paiement && salary.paiement.trim() !== '') {
       try {
         const paiementStr = salary.paiement.trim()
         const paiementsValides = []
-        
-        // Capture le motif exact [DD/MM/YY,MONTANT] sans guillemets d'origine
+
         const regexTranche = /\[\s*['"]?(\d{2}\/\d{2}\/\d{2,4})['"]?\s*,\s*(\d+(?:[\.,]\d+)?)\s*\]/g
         let match
-        
+
         while ((match = regexTranche.exec(paiementStr)) !== null) {
           const datePaiement = match[1]
           const montantPaiement = match[2].replace(',', '.')
           paiementsValides.push([datePaiement, montantPaiement])
         }
-        
+
         if (paiementsValides.length > 0) {
           console.log(`✅ ${paiementsValides.length} paiement(s) extrait(s) :`, paiementsValides)
-          
+
           paiementsValides.forEach((paiement, index) => {
             const [datePaiement, montant] = paiement
             const salaryClone = { ...salary }
-            
-            // Attributs clés envoyés à Dolibarr pour la date de versement et montant de l'échéance
-            salaryClone.datep = convertDate(datePaiement) // <-- ICI : Affectation de la date de paiement au format YYYY-MM-DD
+            salaryClone.datep = convertDate(datePaiement)
             salaryClone.amount = Number(montant)
             salaryClone.label = `${salary.label} - Paiement ${index + 1}`
-            
             console.log(`=> Préparation ligne paiement : Datep = ${salaryClone.datep}, Amount = ${salaryClone.amount}`)
             salaries.push(salaryClone)
           })
-          
-          continue // Ne pas inclure la ligne globale parente
+
+          continue
         } else {
           console.warn(`⚠️ Aucun format [date,montant] valide trouvé pour la ligne ${salary.ref_salaire}`)
           salaries.push(salary)
@@ -183,10 +289,11 @@ export function parseSalaryCSV(csvContent) {
         salaries.push(salary)
       }
     } else {
+      // Pas de paiement → on push le salaire sans datep (pas encore payé)
       salaries.push(salary)
     }
   }
-  
+
   return { headers, data: salaries }
 }
 
@@ -200,7 +307,7 @@ export async function importEmployee(employeeData) {
       headers: getHeaders(),
       body: JSON.stringify(employeeData)
     })
-    
+
     if (!response.ok) {
       const errorText = await response.text()
       const errorData = JSON.parse(errorText)
@@ -208,17 +315,17 @@ export async function importEmployee(employeeData) {
         const usersResponse = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
         const users = await usersResponse.json()
         const existingUser = users.find(u => u.login === employeeData.login)
-        return { 
-          ...existingUser, 
+        return {
+          ...existingUser,
           original_ref_employe: employeeData.ref_employe,
           original_login: employeeData.login
         }
       }
       throw new Error(`Erreur lors de l'import de l'employé: ${response.status}`)
     }
-    
+
     const result = await response.json()
-    
+
     if (!result.id && !result.rowid) {
       const usersResponse = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
       const users = await usersResponse.json()
@@ -227,7 +334,7 @@ export async function importEmployee(employeeData) {
         return { ...createdUser, original_ref_employe: employeeData.ref_employe, original_login: employeeData.login }
       }
     }
-    
+
     return { ...result, original_ref_employe: employeeData.ref_employe, original_login: employeeData.login }
   } catch (error) {
     console.error('Erreur import employé:', error)
@@ -241,22 +348,22 @@ export async function importEmployee(employeeData) {
 export async function importEmployeesBatch(employees) {
   const results = []
   const refEmployeToId = {}
-  
+
   const usersResponse = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
   const existingUsers = await usersResponse.json()
-  
+
   const loginToId = {}
   existingUsers.forEach(user => {
     if (user.login) {
       loginToId[user.login.toLowerCase()] = user.id
     }
   })
-  
+
   for (const employee of employees) {
     try {
       const result = await importEmployee(employee)
       results.push({ success: true, data: result })
-      
+
       if (employee.ref_employe && (result.id || result.rowid)) {
         const dolibarrId = result.id || result.rowid
         refEmployeToId[employee.ref_employe] = dolibarrId
@@ -265,13 +372,13 @@ export async function importEmployeesBatch(employees) {
       results.push({ success: false, error: error.message })
     }
   }
-  
+
   employees.forEach(employee => {
     if (employee.login && loginToId[employee.login.toLowerCase()] && !refEmployeToId[employee.ref_employe]) {
       refEmployeToId[employee.ref_employe] = loginToId[employee.login.toLowerCase()]
     }
   })
-  
+
   return { results, refEmployeToId }
 }
 
@@ -282,21 +389,21 @@ export function parseEmployeeCSV(csvContent) {
   const lines = csvContent.split('\n')
   const headers = parseCSVLine(lines[0]).map(h => h.trim())
   const employees = []
-  
+
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i].trim()) continue
-    
+
     const values = parseCSVLine(lines[i])
     const employee = {}
-    
+
     headers.forEach((header, index) => {
       employee[header] = values[index]?.trim()
     })
-    
+
     if (employee.identifiant) {
       employee.login = employee.identifiant
     }
-    
+
     if (employee.genre) {
       const genreLower = employee.genre.toLowerCase()
       if (genreLower === 'homme' || genreLower === 'h') {
@@ -305,10 +412,10 @@ export function parseEmployeeCSV(csvContent) {
         employee.gender = 'woman'
       }
     }
-    
+
     employees.push(employee)
   }
-  
+
   return { headers, data: employees }
 }
 
@@ -318,7 +425,7 @@ function parseCSVLine(line) {
   let inQuotes = false
   let inBrackets = 0
   let inBraces = 0
-  
+
   for (let i = 0; i < line.length; i++) {
     const char = line[i]
     if (char === '"') {
@@ -342,7 +449,7 @@ function parseCSVLine(line) {
       current += char
     }
   }
-  
+
   result.push(current)
   return result
 }

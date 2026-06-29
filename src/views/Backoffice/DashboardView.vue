@@ -266,6 +266,12 @@ const salaireParGenre = computed(() => {
     const empKey = String(p.ref_employe || '').trim()
     const genre = genreParUser[empKey] || ''
 
+    // Ignorer les salaires orphelins (employé supprimé)
+    if (!genreParUser[empKey]) {
+      console.log(`⚠️ Salaire orphelin ignoré: ref_employe="${empKey}" (employé supprimé)`)
+      return
+    }
+
     console.log(`💵 Règlement: ref_employe="${empKey}", genre="${genre}"`)
 
     // Détection élargie des terminologies françaises, anglaises et abréviations courantes de Dolibarr
@@ -292,7 +298,25 @@ const salaireParGenre = computed(() => {
 const salaireParMois = computed(() => {
   const parMois = {}
 
+  // Récupérer le mapping des employés existants
+  const genreParUser = {}
+  employees.value.forEach(emp => {
+    const listIds = [emp.id, emp.rowid, emp.fk_user, emp.user_id, emp.ref_employe, emp.login]
+    listIds.forEach(id => {
+      if (id !== undefined && id !== null && id !== '') {
+        genreParUser[String(id).trim()] = true
+      }
+    })
+  })
+
   listeTousLesReglements.value.forEach(p => {
+    const empKey = String(p.ref_employe || '').trim()
+    
+    // Ignorer les salaires orphelins (employé supprimé)
+    if (!genreParUser[empKey]) {
+      return
+    }
+
     // Utiliser datep (date de paiement) au lieu de dateRaw
     const dateStr = String(p.datep || p.dateRaw || '').trim()
     if (!dateStr) return
@@ -342,6 +366,30 @@ function formatMontant(montant) {
 function pourcentage(montant) {
   if (totalSalaires.value === 0) return 0
   return Math.round((montant / totalSalaires.value) * 100)
+}
+
+async function refreshData() {
+  console.log('🔄 Début rafraîchissement des données')
+  loading.value = true
+  try {
+    const [emp, sal, hol, exp] = await Promise.all([
+      getUsers(),
+      getSalaries(),
+      getHolidays(),
+      getExpenseReports()
+    ])
+    employees.value      = Array.isArray(emp) ? emp : []
+    salaries.value       = Array.isArray(sal) ? sal : []
+    holidays.value       = Array.isArray(hol) ? hol : []
+    expenseReports.value = Array.isArray(exp) ? exp : []
+    console.log('✅ Données rafraîchies')
+    console.log('Nombre d\'employés:', employees.value.length)
+    console.log('Nombre de salaires:', salaries.value.length)
+  } catch (error) {
+    console.error('Erreur rafraîchissement dashboard:', error)
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 

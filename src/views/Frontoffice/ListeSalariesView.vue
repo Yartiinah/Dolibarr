@@ -130,13 +130,13 @@ const listeCompleteSalaires = computed(() => {
     // Utiliser fk_user pour récupérer l'employé
     const empId = String(sal.fk_user || '').trim()
     
-    // Récupération de l'employé correspondant ou fallback automatique
-    const emp = infoEmployes[empId] || { 
-      nom: sal.nom_employe || sal.employe || sal.fullname || `Employé #${empId}`, 
-      genre_raw: '', 
-      genre_label: 'Non défini', 
-      genre_badge: 'non' 
+    // Ignorer les salaires orphelins (employé supprimé)
+    if (!infoEmployes[empId]) {
+      return
     }
+    
+    // Récupération de l'employé correspondant
+    const emp = infoEmployes[empId]
 
     // Utiliser amount pour le montant et datep pour la date de paiement
     const mt = parseFloat(sal.amount || sal.montant || sal.total || 0)
