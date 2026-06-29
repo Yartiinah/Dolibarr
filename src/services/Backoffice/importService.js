@@ -302,6 +302,7 @@ export function parseSalaryCSV(csvContent) {
  */
 export async function importEmployee(employeeData) {
   try {
+    console.log('📤 Données employé envoyées à Dolibarr:', JSON.stringify(employeeData, null, 2))
     const response = await fetch(`${API_BASE_URL}/users`, {
       method: 'POST',
       headers: getHeaders(),
@@ -411,6 +412,11 @@ export function parseEmployeeCSV(csvContent) {
       } else if (genreLower === 'femme' || genreLower === 'f') {
         employee.gender = 'woman'
       }
+    }
+
+    // Mapper les heures de travail par semaine
+    if (employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours) {
+      employee.weeklyhours = employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours
     }
 
     employees.push(employee)

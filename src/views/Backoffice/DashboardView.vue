@@ -20,6 +20,10 @@
               <p class="stat-number">{{ formatMontant(totalSalaires) }} Ar</p>
             </div>
             <div class="stat-card">
+              <h2>Total payé</h2>
+              <p class="stat-number">{{ formatMontant(totalPaye) }} Ar</p>
+            </div>
+            <div class="stat-card">
               <h2>Congés</h2>
               <p class="stat-number">{{ holidays.length }}</p>
             </div>
@@ -84,6 +88,8 @@
                     <th>Mois</th>
                     <th>Nombre de règlements</th>
                     <th>Montant total</th>
+                    <th>Montant payé</th>
+                    <th>Reste à payer</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -91,6 +97,8 @@
                     <td class="mois-label">{{ ligne.mois }}</td>
                     <td class="center">{{ ligne.count }}</td>
                     <td class="montant">{{ formatMontant(ligne.total) }} Ar</td>
+                    <td class="montant paye">{{ formatMontant(ligne.paye) }} Ar</td>
+                    <td class="montant reste">{{ formatMontant(ligne.total - ligne.paye) }} Ar</td>
                   </tr>
                 </tbody>
                 <tfoot>
@@ -98,6 +106,8 @@
                     <td><strong>Total</strong></td>
                     <td class="center"><strong>{{ totalNombreReglements }}</strong></td>
                     <td class="montant"><strong>{{ formatMontant(totalSalaires) }} Ar</strong></td>
+                    <td class="montant paye"><strong>{{ formatMontant(totalPaye) }} Ar</strong></td>
+                    <td class="montant reste"><strong>{{ formatMontant(totalSalaires - totalPaye) }} Ar</strong></td>
                   </tr>
                 </tfoot>
               </table>
@@ -110,7 +120,8 @@
             </button>
           </div>
 
-        </div></div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -122,51 +133,120 @@ import {
   getUsers,
   getSalaries,
   getHolidays,
-  getExpenseReports
+  getExpenseReports,
+  getSalaryPayments
 } from '@/services/Backoffice/dolibarrService'
 
 const employees      = ref([])
 const salaries       = ref([])
+const salaryPayments = ref([])
 const holidays       = ref([])
 const expenseReports = ref([])
 const loading        = ref(true)
 
 onMounted(async () => {
+  await loadData()
+})
+
+async function loadData() {
   try {
-    const [emp, sal, hol, exp] = await Promise.all([
+    const [emp, sal, pay, hol, exp] = await Promise.all([
       getUsers(),
       getSalaries(),
+      getSalaryPayments(),
       getHolidays(),
       getExpenseReports()
     ])
     employees.value      = Array.isArray(emp) ? emp : []
     salaries.value       = Array.isArray(sal) ? sal : []
+    salaryPayments.value = Array.isArray(pay) ? pay : []
     holidays.value       = Array.isArray(hol) ? hol : []
     expenseReports.value = Array.isArray(exp) ? exp : []
     
-    // TRACE DE DEBUG : Ouvre la console du navigateur (F12) pour inspecter la structure réelle d'un employé Dolibarr
     console.log("Nombre d'employés récupérés:", employees.value.length)
-    if (employees.value.length > 0) {
-      console.log("Exemple de structure d'un employé Dolibarr :", JSON.stringify(employees.value[0], null, 2))
-    } else {
-      console.log("Aucun employé récupéré")
-    }
-    
     console.log("Nombre de salaires récupérés:", salaries.value.length)
-    if (salaries.value.length > 0) {
-      console.log("Exemple de structure d'un salaire Dolibarr :", JSON.stringify(salaries.value[0], null, 2))
-    } else {
-      console.log("Aucun salaire récupéré")
+    console.log("Nombre de paiements récupérés:", salaryPayments.value.length)
+    
+    if (salaryPayments.value.length > 0) {
+      console.log("Exemple de paiement:", JSON.stringify(salaryPayments.value[0], null, 2))
     }
   } catch (error) {
     console.error('Erreur chargement dashboard:', error)
   } finally {
     loading.value = false
   }
+}
+
+// ─── FONCTION POUR EXTRAIRE UNE DATE ──────────────────────────
+function extraireDate(dateStr) {
+  if (!dateStr) return null
+  
+  let str = String(dateStr).trim()
+  if (!str) return null
+  
+  let dateObj = null
+  
+  // Si c'est un timestamp (nombre)
+  if (!isNaN(str) && str.length >= 10) {
+    const timestamp = parseInt(str, 10)
+    if (timestamp > 10000000000) {
+      dateObj = new Date(timestamp)
+    } else {
+      dateObj = new Date(timestamp * 1000)
+    }
+    if (!isNaN(dateObj.getTime())) return dateObj
+  }
+  
+  // Format JJ/MM/AAAA ou JJ/MM/AA
+  if (str.indexOf('/') !== -1) {
+    const parts = str.split('/')
+    if (parts.length === 3) {
+      let annee = parseInt(parts[2], 10)
+      if (annee < 100) annee += 2000
+      const mois = parseInt(parts[1], 10) - 1
+      const jour = parseInt(parts[0], 10)
+      dateObj = new Date(annee, mois, jour)
+      if (!isNaN(dateObj.getTime())) return dateObj
+    }
+  }
+  
+  // Format AAAA-MM-JJ
+  if (str.indexOf('-') !== -1) {
+    dateObj = new Date(str)
+    if (!isNaN(dateObj.getTime())) return dateObj
+  }
+  
+  return null
+}
+
+// ─── EXTRACTEUR DE PAIEMENTS ────────────────────────────────────
+const tousLesPaiements = computed(() => {
+  const result = []
+  
+  salaryPayments.value.forEach(payment => {
+    // Récupérer le montant
+    let montant = parseFloat(payment.amount || payment.montant || payment.total || 0)
+    if (montant <= 0) return
+    
+    // Récupérer l'ID de l'employé
+    const empId = payment.fk_user || payment.ref_employe || payment.user_id
+    
+    // Récupérer la date
+    let datep = payment.datep || payment.date_payment || payment.date_creation || payment.datec || payment.tms
+    
+    result.push({
+      ref_employe: empId,
+      montant: montant,
+      datep: datep,
+      dateObj: extraireDate(datep)
+    })
+  })
+  
+  return result
 })
 
-// ─── EXTRACTEUR DE PAIEMENTS SANS CRASH ET SANS DOUBLONS ───────────
-const listeTousLesReglements = computed(() => {
+// ─── EXTRACTEUR DE SALAIRES ────────────────────────────────────
+const listeTousLesSalaires = computed(() => {
   const reglements = []
   const vus = new Set() 
 
@@ -178,50 +258,31 @@ const listeTousLesReglements = computed(() => {
     if (vus.has(cleLigne)) return
     vus.add(cleLigne)
 
-    if (sal.paiement) {
-      let subPaiements = []
-      if (typeof sal.paiement === 'string') {
-        try {
-          let jsonNettoye = sal.paiement.trim().replace('{', '[').replace('}', ']')
-          subPaiements = JSON.parse(jsonNettoye)
-        } catch (e) {
-          console.error("Erreur parsing colonne paiement :", e)
-        }
-      } else if (Array.isArray(sal.paiement)) {
-        subPaiements = sal.paiement
-      }
-
-      subPaiements.forEach(p => {
-        if (Array.isArray(p) && p.length === 2) {
-          reglements.push({
-            ref_employe: empId,
-            montant: parseFloat(p[1] || 0),
-            dateRaw: p[0]
-          })
-        }
+    const montantGlobal = parseFloat(montantBase)
+    if (montantGlobal > 0) {
+      reglements.push({
+        ref_employe: empId,
+        montant: montantGlobal,
+        dateRaw: sal.datep || sal.datesp || sal.date_debut || ""
       })
-    } else {
-      const montantGlobal = parseFloat(montantBase)
-      if (montantGlobal > 0) {
-        reglements.push({
-          ref_employe: empId,
-          montant: montantGlobal,
-          dateRaw: sal.date_debut || sal.datesp || ""
-        })
-      }
     }
   })
 
   return reglements
 })
 
+// ─── CALCUL DES TOTAUX ──────────────────────────────────────────
 const totalSalaires = computed(() => {
-  return listeTousLesReglements.value.reduce((sum, p) => sum + p.montant, 0)
+  return listeTousLesSalaires.value.reduce((sum, p) => sum + p.montant, 0)
 })
 
-const totalNombreReglements = computed(() => listeTousLesReglements.value.length)
+const totalPaye = computed(() => {
+  return tousLesPaiements.value.reduce((sum, p) => sum + p.montant, 0)
+})
 
-// ─── SALAIRES PAR GENRE : VERSION ULTRA-COMPATIBLE ET TOLÉRANTE ────
+const totalNombreReglements = computed(() => listeTousLesSalaires.value.length)
+
+// ─── SALAIRES PAR GENRE ────────────────────────────────────────
 const salaireParGenre = computed(() => {
   const result = {
     homme: { count: 0, total: 0, logins: new Set() },
@@ -231,50 +292,32 @@ const salaireParGenre = computed(() => {
 
   const genreParUser = {}
   
-  console.log('🔍 Début analyse genre - Nombre employés:', employees.value.length)
-  
   employees.value.forEach(emp => {
-    // Analyse approfondie de toutes les propriétés possibles où Dolibarr ou des modules stockent le genre
     let genreRaw = ''
     
     if (emp.gender) genreRaw = emp.gender
     else if (emp.genre) genreRaw = emp.genre
     else if (emp.sex) genreRaw = emp.sex
     else if (emp.sexe) genreRaw = emp.sexe
-    // Parfois imbriqué dans les attributs complémentaires (extrafields)
     else if (emp.array_options && emp.array_options.options_genre) genreRaw = emp.array_options.options_genre
     else if (emp.array_options && emp.array_options.options_sexe) genreRaw = emp.array_options.options_sexe
 
     const genre = String(genreRaw).trim().toUpperCase()
     
-    console.log(`👤 Employé ${emp.login} (ID: ${emp.id}): genreRaw="${genreRaw}", genre="${genre}"`)
-    
-    // Liaison totale sur toutes les clés d'ID numériques ou textuelles possibles
     const listIds = [emp.id, emp.rowid, emp.fk_user, emp.user_id, emp.ref_employe, emp.login]
     listIds.forEach(id => {
       if (id !== undefined && id !== null && id !== '') {
         genreParUser[String(id).trim()] = genre
-        console.log(`   Mapping ID "${id}" -> genre "${genre}"`)
       }
     })
   })
 
-  console.log('📊 Genre par user:', genreParUser)
-  console.log('💰 Nombre de règlements:', listeTousLesReglements.value.length)
-
-  listeTousLesReglements.value.forEach(p => {
+  listeTousLesSalaires.value.forEach(p => {
     const empKey = String(p.ref_employe || '').trim()
     const genre = genreParUser[empKey] || ''
 
-    // Ignorer les salaires orphelins (employé supprimé)
-    if (!genreParUser[empKey]) {
-      console.log(`⚠️ Salaire orphelin ignoré: ref_employe="${empKey}" (employé supprimé)`)
-      return
-    }
+    if (!genreParUser[empKey]) return
 
-    console.log(`💵 Règlement: ref_employe="${empKey}", genre="${genre}"`)
-
-    // Détection élargie des terminologies françaises, anglaises et abréviations courantes de Dolibarr
     if (genre === 'M' || genre === 'HOMME' || genre === 'MAN' || genre === 'MONSIEUR' || genre === '1') {
       result.homme.total += p.montant
       result.homme.logins.add(empKey)
@@ -294,63 +337,50 @@ const salaireParGenre = computed(() => {
   return result
 })
 
-// ─── PARSEUR DE DATES SÉCURISÉ MULTI-FORMATS ───────────────────────
+// ─── SALAIRE PAR MOIS ──────────────────────────────────────────
 const salaireParMois = computed(() => {
   const parMois = {}
 
-  // Récupérer le mapping des employés existants
-  const genreParUser = {}
-  employees.value.forEach(emp => {
-    const listIds = [emp.id, emp.rowid, emp.fk_user, emp.user_id, emp.ref_employe, emp.login]
-    listIds.forEach(id => {
-      if (id !== undefined && id !== null && id !== '') {
-        genreParUser[String(id).trim()] = true
-      }
-    })
-  })
-
-  listeTousLesReglements.value.forEach(p => {
-    const empKey = String(p.ref_employe || '').trim()
-    
-    // Ignorer les salaires orphelins (employé supprimé)
-    if (!genreParUser[empKey]) {
-      return
-    }
-
-    // Utiliser datep (date de paiement) au lieu de dateRaw
-    const dateStr = String(p.datep || p.dateRaw || '').trim()
+  // 1. Grouper les salaires par mois
+  listeTousLesSalaires.value.forEach(p => {
+    const dateStr = String(p.dateRaw || '').trim()
     if (!dateStr) return
 
-    let dateObj = null
-
-    if (dateStr.indexOf('/') !== -1) {
-      const parts = dateStr.split('/')
-      if (parts.length === 3) {
-        let annee = parseInt(parts[2], 10)
-        if (annee < 100) annee += 2000 
-        const mois = parseInt(parts[1], 10) - 1
-        const jour = parseInt(parts[0], 10)
-        dateObj = new Date(annee, mois, jour)
-      }
-    } 
-    else if (dateStr.indexOf('-') !== -1) {
-      dateObj = new Date(dateStr)
-    }
-    else if (!isNaN(dateStr) && dateStr.length >= 10) {
-      const timestamp = parseInt(dateStr, 10)
-      dateObj = new Date(timestamp * (dateStr.length === 10 ? 1000 : 1))
-    }
-
+    const dateObj = extraireDate(dateStr)
     if (dateObj && !isNaN(dateObj.getTime())) {
       const label = dateObj.toLocaleDateString('fr-FR', { year: 'numeric', month: 'long' })
-      const cle   = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}`
+      const cle = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}`
 
       if (!parMois[cle]) {
-        parMois[cle] = { mois: label, cle: cle, count: 0, total: 0 }
+        parMois[cle] = { 
+          mois: label, 
+          cle: cle, 
+          count: 0, 
+          total: 0,
+          paye: 0
+        }
       }
       parMois[cle].count += 1
       parMois[cle].total += p.montant
     }
+  })
+
+  // 2. Ajouter les paiements par mois
+  tousLesPaiements.value.forEach(p => {
+    if (!p.dateObj) return
+    
+    const cle = `${p.dateObj.getFullYear()}-${String(p.dateObj.getMonth() + 1).padStart(2, '0')}`
+    
+    if (!parMois[cle]) {
+      parMois[cle] = { 
+        mois: p.dateObj.toLocaleDateString('fr-FR', { year: 'numeric', month: 'long' }), 
+        cle: cle, 
+        count: 0, 
+        total: 0,
+        paye: 0
+      }
+    }
+    parMois[cle].paye += p.montant
   })
 
   return Object.values(parMois).sort((a, b) => a.cle.localeCompare(b.cle))
@@ -369,24 +399,9 @@ function pourcentage(montant) {
 }
 
 async function refreshData() {
-  console.log('🔄 Début rafraîchissement des données')
   loading.value = true
   try {
-    const [emp, sal, hol, exp] = await Promise.all([
-      getUsers(),
-      getSalaries(),
-      getHolidays(),
-      getExpenseReports()
-    ])
-    employees.value      = Array.isArray(emp) ? emp : []
-    salaries.value       = Array.isArray(sal) ? sal : []
-    holidays.value       = Array.isArray(hol) ? hol : []
-    expenseReports.value = Array.isArray(exp) ? exp : []
-    console.log('✅ Données rafraîchies')
-    console.log('Nombre d\'employés:', employees.value.length)
-    console.log('Nombre de salaires:', salaries.value.length)
-  } catch (error) {
-    console.error('Erreur rafraîchissement dashboard:', error)
+    await loadData()
   } finally {
     loading.value = false
   }
@@ -400,12 +415,15 @@ async function refreshData() {
 .dashboard-title { font-size: 1.8rem; color: #2c3e50; margin-bottom: 2rem; font-weight: 700; }
 .loading { text-align: center; padding: 3rem; color: #666; font-size: 1.1rem; }
 .vide { text-align: center; color: #999; padding: 2rem; }
+
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem; margin-bottom: 2.5rem; }
 .stat-card { background: white; border: 1px solid #e0e0e0; border-radius: 10px; padding: 1.5rem; box-shadow: 0 2px 6px rgba(0,0,0,0.07); text-align: center; }
 .stat-card h2 { font-size: 1rem; color: #666; margin: 0 0 0.5rem 0; }
 .stat-number { font-size: 1.8rem; font-weight: bold; color: #2c3e50; margin: 0; }
+
 .section { background: white; border: 1px solid #e0e0e0; border-radius: 10px; padding: 1.5rem; margin-bottom: 2rem; box-shadow: 0 2px 6px rgba(0,0,0,0.07); }
 .section-title { font-size: 1.2rem; color: #2c3e50; margin: 0 0 1.5rem 0; font-weight: 600; border-bottom: 2px solid #f0f0f0; padding-bottom: 0.75rem; }
+
 .genre-grid { display: flex; gap: 1.5rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
 .genre-card { flex: 1; min-width: 180px; border-radius: 10px; padding: 1.5rem; text-align: center; color: white; }
 .genre-card.homme { background: linear-gradient(135deg, #3498db, #2980b9); }
@@ -414,18 +432,24 @@ async function refreshData() {
 .genre-label   { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.25rem; }
 .genre-count   { font-size: 0.85rem; opacity: 0.85; margin-bottom: 0.75rem; }
 .genre-montant { font-size: 1.4rem; font-weight: bold; }
+
 .barre-comparaison { display: flex; height: 36px; border-radius: 8px; overflow: hidden; margin-bottom: 0.5rem; }
 .barre-homme { background: #3498db; display: flex; align-items: center; justify-content: center; color: white; font-size: 0.85rem; font-weight: 600; transition: width 0.5s ease; min-width: 30px; }
 .barre-femme { background: #e91e8c; display: flex; align-items: center; justify-content: center; color: white; font-size: 0.85rem; font-weight: 600; transition: width 0.5s ease; min-width: 30px; }
+
 .tableau-wrapper { overflow-x: auto; }
 .tableau { width: 100%; border-collapse: collapse; }
 .tableau th { background: #f5f7fa; padding: 0.75rem 1rem; text-align: left; font-weight: 600; color: #555; border-bottom: 2px solid #e0e0e0; }
 .tableau td { padding: 0.75rem 1rem; border-bottom: 1px solid #f0f0f0; color: #333; }
 .tableau tfoot td { border-top: 2px solid #e0e0e0; border-bottom: none; background: #f9f9f9; }
 .tableau tr:hover td { background: #fafbfc; }
+
 .mois-label { font-weight: 500; text-transform: capitalize; }
 .center     { text-align: center; }
 .montant    { text-align: right; font-weight: 600; color: #2c3e50; font-family: monospace; }
+.montant.paye { color: #27ae60; }
+.montant.reste { color: #e67e22; }
+
 .refresh-section { text-align: center; margin-top: 2rem; }
 .refresh-btn { padding: 0.75rem 2rem; background: #3498db; color: white; border: none; border-radius: 8px; font-size: 1rem; cursor: pointer; transition: background 0.3s; }
 .refresh-btn:hover { background: #2980b9; }

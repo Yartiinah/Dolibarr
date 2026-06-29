@@ -24,6 +24,13 @@ export async function getSalaries() {
   return await response.json()
 }
 
+// Récupérer tous les paiements de salaires
+export async function getSalaryPayments() {
+  const response = await fetch(`${API_BASE_URL}/salaries/payments`, { headers: getHeaders() })
+  if (!response.ok) throw new Error(`Erreur getSalaryPayments: ${response.status}`)
+  return await response.json()
+}
+
 // Récupérer tous les produits
 export async function getProducts() {
   const response = await fetch(`${API_BASE_URL}/products`, { headers: getHeaders() })

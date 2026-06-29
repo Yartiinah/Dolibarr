@@ -36,7 +36,10 @@
               <tr>
                 <th>Employé</th>
                 <th>Genre</th>
-                <th>Mois de règlement</th>
+                <th>Date de début</th>
+                <th>Date de fin</th>
+                <th>Heures de travail</th>
+                <!-- <th>Mois de règlement</th> -->
                 <th>Montant Versé</th>
               </tr>
             </thead>
@@ -48,11 +51,14 @@
                     {{ item.genre_label }}
                   </span>
                 </td>
-                <td class="mois-text">{{ item.mois }}</td>
+                <td>{{ item.date_debut }}</td>
+                <td>{{ item.date_fin }}</td>
+                <td>{{ item.heures_travail }}</td>
+                <!-- <td class="mois-text">{{ item.mois }}</td> -->
                 <td class="montant">{{ formatMontant(item.montant) }} Ar</td>
               </tr>
               <tr v-if="salairesFiltrés.length === 0">
-                <td colspan="4" class="text-center">Aucun salaire ne correspond à vos critères.</td>
+                <td colspan="7" class="text-center">Aucun salaire ne correspond à vos critères.</td>
               </tr>
             </tbody>
           </table>
@@ -116,7 +122,8 @@ const listeCompleteSalaires = computed(() => {
       nom: nomComplet,
       genre_raw: genreRaw,
       genre_label: genreLabel,
-      genre_badge: genreBadge
+      genre_badge: genreBadge,
+      heures_travail: e.weeklyhours || e.heures || e.thm || 'Non spécifié'
     }
 
     // Associer l'employé à toutes ses clés possibles pour maximiser les chances de correspondance
@@ -143,11 +150,18 @@ const listeCompleteSalaires = computed(() => {
     if (mt > 0) {
       // Utiliser datep (date de paiement) comme date principale
       const dateBrute = sal.datep || sal.date_paiement || sal.date_debut || sal.date_p || sal.date_cre || sal.date_val || ''
+      // Utiliser datesp et dateep pour les dates de début et de fin (timestamps)
+      const dateDebut = sal.datesp ? formaterDate(sal.datesp) : 'Non spécifié'
+      const dateFin = sal.dateep ? formaterDate(sal.dateep) : 'Non spécifié'
+      
       liste.push({
         nom_employé: emp.nom,
         genre_raw: emp.genre_raw,
         genre_label: emp.genre_label,
         genre_badge: emp.genre_badge,
+        date_debut: dateDebut,
+        date_fin: dateFin,
+        heures_travail: emp.heures_travail,
         mois: formaterMois(dateBrute),
         montant: mt
       })
@@ -171,7 +185,7 @@ function formaterMois(dateStr) {
       let mois = parseInt(parts[1], 10) - 1
       let annee = parseInt(parts[2], 10)
       if (annee < 100) annee += 2000 // Convertit "26" en 2026
-      
+
       const dateObj = new Date(annee, mois, jour)
       if (!isNaN(dateObj.getTime())) {
         return dateObj.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
@@ -185,6 +199,30 @@ function formaterMois(dateStr) {
     return dateObj.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
   }
 
+  return 'Non spécifié'
+}
+
+// Formater une date (timestamp ou chaîne) en format français
+function formaterDate(dateValue) {
+  if (!dateValue) return 'Non spécifié'
+  
+  // Si c'est un timestamp (nombre)
+  if (typeof dateValue === 'number') {
+    const dateObj = new Date(dateValue * 1000) // Timestamp Unix en secondes
+    if (!isNaN(dateObj.getTime())) {
+      return dateObj.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    }
+  }
+  
+  // Si c'est une chaîne
+  const str = String(dateValue).trim()
+  if (!str || str === 'undefined' || str === 'null') return 'Non spécifié'
+  
+  const dateObj = new Date(str)
+  if (!isNaN(dateObj.getTime())) {
+    return dateObj.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  }
+  
   return 'Non spécifié'
 }
 
