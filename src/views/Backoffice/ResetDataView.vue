@@ -42,9 +42,11 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import Sidebar from '@/components/Backoffice/Sidebar.vue'
 import { resetAllData } from '@/services/Backoffice/resetService'
 
+const router = useRouter()
 const loading = ref(false)
 const message = ref('')
 const error = ref('')
@@ -61,6 +63,11 @@ const resetData = async () => {
   try {
     const result = await resetAllData()
     message.value = result.message || 'Réinitialisation terminée avec succès'
+    
+    // Rediriger vers le Dashboard après 2 secondes pour recharger les données
+    setTimeout(() => {
+      router.push('/Dashboard')
+    }, 2000)
   } catch (err) {
     error.value = 'Erreur lors de la réinitialisation: ' + err.message
   } finally {
