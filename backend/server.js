@@ -147,6 +147,66 @@ app.delete('/api/holidays/:id', (req, res) => {
   });
 });
 
+// DELETE all holidays (for reset functionality)
+app.delete('/api/holidays', (req, res) => {
+  db.run('DELETE FROM holidays', function(err) {
+    if (err) {
+      res.status(500).json({ error: err.message });
+      return;
+    }
+    res.json({ 
+      message: 'All holidays deleted successfully',
+      deleted_count: this.changes 
+    });
+  });
+});
+
+// DELETE toutes les données de toutes les tables SQLite (reset global)
+app.delete('/api/reset', (req, res) => {
+  // Récupérer dynamiquement toutes les tables utilisateur (hors tables système SQLite)
+  db.all(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+    [],
+    (err, tables) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+
+      if (tables.length === 0) {
+        res.json({ message: 'Aucune table à vider', deleted_tables: [] });
+        return;
+      }
+
+      const tableNames = tables.map(t => t.name);
+      let completed = 0;
+      let totalDeleted = 0;
+      const errors = [];
+
+      tableNames.forEach(tableName => {
+        db.run(`DELETE FROM "${tableName}"`, function(err) {
+          if (err) {
+            errors.push({ table: tableName, error: err.message });
+          } else {
+            totalDeleted += this.changes;
+            console.log(`Table "${tableName}" vidée : ${this.changes} ligne(s) supprimée(s)`);
+          }
+
+          completed++;
+          if (completed === tableNames.length) {
+            res.json({
+              message: `Toutes les tables SQLite ont été vidées`,
+              deleted_tables: tableNames,
+              total_deleted_rows: totalDeleted,
+              errors: errors.length > 0 ? errors : undefined
+            });
+          }
+        });
+      });
+    }
+  );
+});
+
 app.listen(PORT, () => {
   console.log(`Backend server running on http://localhost:${PORT}`);
 });

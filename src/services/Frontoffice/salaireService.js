@@ -67,12 +67,15 @@ export async function updateSalary(salaryId, data) {
 }
 
 /**
- * Récupérer les paiements existants d'un salaire (table salary_payments)
+ * Récupérer TOUS les paiements de salaires (table salary_payments)
+ * Aucun filtre, retourne tout ce que l'API renvoie
  */
 export async function getSalaryPayments(salaryId) {
   try {
-    const sqlfilters = encodeURIComponent(`(t.fk_salary:=:${salaryId})`)
-    const response = await fetch(`${API_BASE_URL}/salaries/payments?sqlfilters=${sqlfilters}`, {
+    console.log(`Récupération des paiements pour le salaire ${salaryId}...`)
+
+    // Utiliser sqlfilters pour filtrer directement au niveau de l'API
+    const response = await fetch(`${API_BASE_URL}/salaries/payments?sqlfilters=fk_salary=${salaryId}`, {
       method: 'GET',
       headers: getHeaders()
     })
@@ -86,13 +89,35 @@ export async function getSalaryPayments(salaryId) {
     const result = await response.json()
     console.log('Réponse brute getSalaryPayments :', result)
 
-    // L'API peut renvoyer directement un tableau, ou un objet enveloppant les données
-    if (Array.isArray(result)) return result
-    if (Array.isArray(result?.data)) return result.data
-    if (Array.isArray(result?.payments)) return result.payments
-    if (result && typeof result === 'object') return [result] // un seul paiement renvoyé en objet
+    let paiements = []
+    
+    if (Array.isArray(result)) {
+      paiements = result
+    } else if (Array.isArray(result?.data)) {
+      paiements = result.data
+    } else if (Array.isArray(result?.payments)) {
+      paiements = result.payments
+    } else if (result && typeof result === 'object') {
+      paiements = [result]
+    }
 
-    return []
+    console.log(`Total paiements trouvés: ${paiements.length}`)
+
+    // Afficher tous les paiements avec leurs détails complets pour debugging
+    paiements.forEach((p, index) => {
+      console.log(`Paiement ${index + 1}:`, {
+        id: p.id,
+        rowid: p.rowid,
+        fk_salary: p.fk_salary,
+        salary: p.salary,
+        amount: p.amount,
+        datep: p.datep,
+        label: p.label,
+        allFields: Object.keys(p)
+      })
+    })
+
+    return paiements
   } catch (error) {
     console.error('Erreur lors de la récupération des paiements :', error)
     return []
@@ -107,10 +132,25 @@ export async function createMultiplePayments(salaryId, paiements) {
   
   for (const paiement of paiements) {
     try {
+      const paymentData = {
+        fk_salary: Number(paiement.fk_salary || salaryId), // Utiliser 'fk_salary' car c'est ce que l'API renvoie
+        fk_user: paiement.fk_user,
+        chid: paiement.chid || 1,
+        datep: paiement.datep,
+        datepaye: paiement.datepaye || paiement.datep,
+        amounts: paiement.amounts || { 0: paiement.amount || 0 },
+        amount: paiement.amount || 0,
+        paiementtype: paiement.paiementtype || 0,
+        label: paiement.label || `Paiement du ${new Date(paiement.datep * 1000).toLocaleDateString('fr-FR')}`,
+        status: paiement.status || 1
+      }
+
+      console.log(`Création paiement sur salaire ${salaryId}:`, paymentData)
+      
       const response = await fetch(`${API_BASE_URL}/salaries/${salaryId}/payments`, {
         method: 'POST',
         headers: getHeaders(),
-        body: JSON.stringify(paiement)
+        body: JSON.stringify(paymentData)
       })
       
       if (!response.ok) {
@@ -119,16 +159,20 @@ export async function createMultiplePayments(salaryId, paiements) {
         results.push({ 
           error: true, 
           message: `Erreur ${response.status}: ${errorText}`,
-          data: paiement
+          data: paymentData
         })
       } else {
         const result = await response.json()
+        console.log('Réponse création paiement:', result)
+        
+        const paymentId = result?.id || result?.rowid || result
         results.push({ 
           error: false, 
           data: result,
-          message: `Paiement de ${paiement.amount || '??'} Ar créé`
+          id: paymentId,
+          message: `Paiement de ${paymentData.amount || paymentData.amounts?.[0] || '??'} Ar créé (ID: ${paymentId || 'N/A'})`
         })
-        console.log('Paiement créé - ID:', result.id || result.rowid)
+        console.log('Paiement créé - ID:', paymentId)
       }
     } catch (error) {
       console.error('Erreur lors de la création du paiement :', error)

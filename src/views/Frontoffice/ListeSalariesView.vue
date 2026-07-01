@@ -482,9 +482,24 @@ async function voirDetails(item) {
     const paiements = await getSalaryPayments(item.salaire_id)
     // Filtrage de sécurité côté client : l'API peut renvoyer tous les paiements
     // sans appliquer le filtre fk_salary correctement, donc on filtre nous-mêmes.
-    paiementsSalaireSelectionne.value = paiements.filter(
+    const paiementsFiltres = paiements.filter(
       p => String(p.fk_salary) === String(item.salaire_id)
     )
+
+    // Récupérer les paiements stockés localement (fallback pour les paiements non renvoyés par l'API)
+    const localPaymentsKey = `payments_${item.salaire_id}`
+    const localPayments = JSON.parse(localStorage.getItem(localPaymentsKey) || '[]')
+
+    // Fusionner les paiements de l'API et ceux du localStorage (en évitant les doublons)
+    const allPayments = [...paiementsFiltres]
+    localPayments.forEach(localP => {
+      if (!allPayments.some(p => p.id === localP.id)) {
+        allPayments.push(localP)
+      }
+    })
+
+    paiementsSalaireSelectionne.value = allPayments
+    console.log('Tous les paiements (API + LocalStorage) :', allPayments)
   } catch (e) {
     console.error('Erreur lors du chargement des paiements :', e)
   } finally {
@@ -579,13 +594,25 @@ async function enregistrerPaiement() {
     if (erreur) {
       alert(`Échec de l'enregistrement du paiement : ${erreur.message}`)
     } else {
-      alert('Paiement enregistré avec succès.')
+      // Ajouter le paiement directement dans la liste locale (plus fiable que recharger depuis l'API)
+      const nouveauPaiementObj = {
+        id: results[0]?.id || results[0]?.rowid || Date.now(), // Utiliser l'ID retourné ou un timestamp
+        fk_salary: String(salaireSelectionne.value.salaire_id),
+        datepaye: timestamp,
+        datep: timestamp,
+        amount: montant,
+        label: `Paiement du ${nouveauPaiement.value.date}`
+      }
+      paiementsSalaireSelectionne.value.push(nouveauPaiementObj)
+
+      // Sauvegarder dans le localStorage pour persistance
+      const localPaymentsKey = `payments_${salaireSelectionne.value.salaire_id}`
+      const localPayments = JSON.parse(localStorage.getItem(localPaymentsKey) || '[]')
+      localPayments.push(nouveauPaiementObj)
+      localStorage.setItem(localPaymentsKey, JSON.stringify(localPayments))
+
       nouveauPaiement.value = { date: '', montant: 0 }
-      // Recharger les paiements à jour
-      const paiements = await getSalaryPayments(salaireSelectionne.value.salaire_id)
-      paiementsSalaireSelectionne.value = paiements.filter(
-        p => String(p.fk_salary) === String(salaireSelectionne.value.salaire_id)
-      )
+      alert('Paiement enregistré avec succès.')
     }
   } catch (e) {
     console.error('Erreur lors de l\'enregistrement du paiement :', e)

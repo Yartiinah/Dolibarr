@@ -155,12 +155,14 @@ async function deleteWarehouse(id) {
       method: 'DELETE',
       headers: getHeaders()
     })
-    if (!response.ok && response.status !== 404) {
-      console.warn(`Erreur suppression entrepôt ${id}: ${response.status}`)
-      return false
+    // 404 = déjà supprimé, 403 = entrepôt protégé par Dolibarr (ex: entrepôt par défaut) → ignorer
+    if (response.ok || response.status === 404 || response.status === 403) {
+      if (response.status === 403) console.log(`Entrepôt ${id} protégé par Dolibarr, ignoré`)
+      else console.log(`✅ Entrepôt ${id} supprimé`)
+      return response.ok
     }
-    console.log(`✅ Entrepôt ${id} supprimé`)
-    return true
+    console.warn(`Erreur suppression entrepôt ${id}: ${response.status}`)
+    return false
   } catch (error) {
     console.warn('Erreur suppression entrepôt:', error)
     return false
@@ -325,12 +327,42 @@ async function getAllExpenseReports() {
 }
 
 /**
+ * Vider toutes les tables SQLite automatiquement (reset global)
+ * Utilise DELETE /api/reset du backend local
+ */
+async function resetAllSQLite() {
+  try {
+    console.log('Suppression de toutes les données SQLite...')
+    const response = await fetch('http://localhost:3001/api/reset', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' }
+    })
+
+    if (!response.ok) {
+      console.warn(`Erreur reset SQLite: ${response.status}`)
+      return false
+    }
+
+    const result = await response.json()
+    console.log(`✅ SQLite réinitialisé: tables vidées = [${(result.deleted_tables || []).join(', ')}], lignes supprimées = ${result.total_deleted_rows || 0}`)
+    return true
+  } catch (error) {
+    console.warn('Erreur reset SQLite:', error)
+    return false
+  }
+}
+
+/**
  * Réinitialiser toutes les données
  */
 export async function resetAllData() {
   let deletedCount = 0
 
   console.log('🚀 DÉBUT DE LA RÉINITIALISATION DES DONNÉES')
+
+  // 0. Vider toutes les tables SQLite
+  console.log('📋 ÉTAPE 0: Réinitialisation de la base SQLite (toutes les tables)...')
+  await resetAllSQLite()
 
   // 1. Supprimer les paiements de salaires
   console.log('📋 ÉTAPE 1: Suppression des paiements de salaires...')
