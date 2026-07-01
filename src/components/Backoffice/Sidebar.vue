@@ -18,6 +18,9 @@
         <!-- <span class="nav-icon">�</span> -->
         <span class="nav-text">Réinitialiser</span>
       </router-link>
+      <router-link to="/Holidays" class="nav-item">
+        <span class="nav-text">Jours Fériés</span>
+      </router-link>
     </nav>
     
     <div class="sidebar-footer">

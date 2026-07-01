@@ -6,7 +6,7 @@
       <div class="container">
         <h1 class="page-title">Liste des Salaires des Employés</h1>
 
-        <div class="search-box" v-if="!salaireSelectionne">
+        <!-- <div class="search-box" v-if="!salaireSelectionne">
           <div class="search-grid">
             <input 
               v-model="filtres.nom" 
@@ -28,7 +28,7 @@
               class="form-control"
             />
           </div>
-        </div>
+        </div> -->
 
         <div class="tableau-wrapper" v-if="!salaireSelectionne">
           <table class="tableau">
@@ -77,6 +77,7 @@
           <div class="details-infos">
             <p><strong>Employé :</strong> {{ salaireSelectionne.nom_employé }}</p>
             <p><strong>Genre :</strong> {{ salaireSelectionne.genre_label }}</p>
+            <p><strong>Poste :</strong> {{ salaireSelectionne.poste}}</p>
             <p><strong>Date de début :</strong> {{ salaireSelectionne.date_debut }}</p>
             <p><strong>Date de fin :</strong> {{ salaireSelectionne.date_fin }}</p>
             <p>
@@ -222,13 +223,14 @@ const listeCompleteSalaires = computed(() => {
       genreLabel = 'Femme'
       genreBadge = 'f'
     }
-
+//recuperation an'ilay details 
     const structureEmploye = {
       nom: nomComplet,
       genre_raw: genreRaw,
       genre_label: genreLabel,
       genre_badge: genreBadge,
-      heures_travail: e.weeklyhours || e.heures || e.thm || 'Non spécifié'
+      heures_travail: e.weeklyhours || e.heures || e.thm || 'Non spécifié',
+      poste: e.job || e.poste || e.jobtitle || e.title || e.fonction || 'Non spécifié'
     }
 
     // Associer l'employé à toutes ses clés possibles pour maximiser les chances de correspondance
@@ -258,7 +260,7 @@ const listeCompleteSalaires = computed(() => {
       // Utiliser datesp et dateep pour les dates de début et de fin (timestamps)
       const dateDebut = sal.datesp ? formaterDate(sal.datesp) : 'Non spécifié'
       const dateFin = sal.dateep ? formaterDate(sal.dateep) : 'Non spécifié'
-      
+      //recuperation an'ilay details
       liste.push({
         salaire_id: sal.id || sal.rowid,
         fk_user: sal.fk_user,
@@ -266,6 +268,7 @@ const listeCompleteSalaires = computed(() => {
         genre_raw: emp.genre_raw,
         genre_label: emp.genre_label,
         genre_badge: emp.genre_badge,
+        poste: emp.poste,
         date_debut: dateDebut,
         date_fin: dateFin,
         heures_travail: emp.heures_travail,

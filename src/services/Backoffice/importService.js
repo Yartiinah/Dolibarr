@@ -1,3 +1,5 @@
+import JSZip from 'jszip'
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
 const DOL_API_KEY = import.meta.env.VITE_DOL_API_KEY
 
@@ -10,6 +12,174 @@ function getHeaders() {
     'Accept': 'application/json',
     'Content-Type': 'application/json'
   }
+}
+
+/**
+ * Importer une photo de profil pour un employé (table user, dossier photos)
+ * Utilise POST /documents/upload avec modulepart = 'user'
+ */
+export async function importEmployeePhoto(userRef, filename, base64Content) {
+  try {
+    const dataToSend = {
+      filename: filename,
+      modulepart: 'user',
+      ref: String(userRef),
+      subdir: 'photos',
+      filecontent: base64Content,
+      fileencoding: 'base64',
+      overwriteifexists: '1'
+    }
+
+    console.log(`Photo envoyée à POST /documents/upload pour user ref=${userRef}:`, filename)
+    const response = await fetch(`${API_BASE_URL}/documents/upload`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(dataToSend)
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      console.error('Erreur API upload photo:', response.status, errorText)
+      throw new Error(`Erreur lors de l'upload de la photo: ${response.status}`)
+    }
+
+    const result = await response.json()
+    console.log('Photo importée avec succès pour', userRef, result)
+    return result
+  } catch (error) {
+    console.error('Erreur importEmployeePhoto:', error)
+    throw error
+  }
+}
+
+/**
+ * Lire un fichier image en base64 (sans le préfixe data:...;base64,)
+ */
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = reader.result
+      const base64 = result.split(',')[1] // retirer le préfixe "data:image/png;base64,"
+      resolve(base64)
+    }
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * Extraire les images d'un fichier ZIP et les importer en lot.
+ * Le nom de chaque fichier image (sans extension) doit correspondre au ref_employe.
+ * Ex: "1.png" → ref_employe = "1"
+ */
+export async function importPhotosFromZip(zipFile, refEmployeToId = {}, loginToId = {}) {
+  const results = []
+
+  // Si le mapping est vide (import de photos seul, sans CSV employés),
+  // on récupère tous les employés existants depuis Dolibarr pour construire le mapping
+  if (Object.keys(refEmployeToId).length === 0) {
+    try {
+      console.log('Mapping vide — récupération des employés depuis Dolibarr...')
+      const usersResponse = await fetch(`${API_BASE_URL}/users?limit=500`, { headers: getHeaders() })
+      const users = await usersResponse.json()
+      if (Array.isArray(users)) {
+        users.forEach(user => {
+          const id = user.id || user.rowid
+          // Correspondance par ID numérique (ref_employe = rowid dans Dolibarr)
+          if (id) {
+            refEmployeToId[String(id)] = id
+          }
+          // Correspondance par login
+          if (user.login) {
+            loginToId[user.login.toLowerCase()] = id
+          }
+        })
+        console.log('Mapping construit depuis Dolibarr:', refEmployeToId)
+      }
+    } catch (e) {
+      console.warn('Impossible de récupérer les employés depuis Dolibarr:', e)
+    }
+  }
+
+  let zip
+  try {
+    zip = await JSZip.loadAsync(zipFile)
+  } catch (e) {
+    throw new Error('Impossible de lire le fichier ZIP : ' + e.message)
+  }
+
+  // Filtrer uniquement les fichiers image (pas les dossiers)
+  const imageFiles = []
+  zip.forEach((relativePath, zipEntry) => {
+    if (!zipEntry.dir) {
+      const ext = relativePath.split('.').pop().toLowerCase()
+      if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) {
+        imageFiles.push({ path: relativePath, entry: zipEntry })
+      }
+    }
+  })
+
+  if (imageFiles.length === 0) {
+    throw new Error('Aucune image trouvée dans le fichier ZIP.')
+  }
+
+  console.log(`${imageFiles.length} image(s) trouvée(s) dans le ZIP:`, imageFiles.map(f => f.path))
+
+  for (const { path, entry } of imageFiles) {
+    // Nom du fichier sans extension et sans sous-dossier éventuel
+    const filename = path.split('/').pop()
+    const refKey = filename.replace(/\.[^/.]+$/, '')
+
+    // Correspondance : ref_employe (numérique) ou login
+    const userId = refEmployeToId[refKey] || loginToId[refKey.toLowerCase()]
+
+    if (!userId) {
+      console.warn(`Aucun employé trouvé pour la photo "${filename}" (ref cherchée: "${refKey}")`)
+      results.push({ success: false, file: filename, error: `Aucun employé avec ref_employe = "${refKey}"` })
+      continue
+    }
+
+    try {
+      // Lire le contenu du fichier en base64 depuis le ZIP
+      const base64Content = await entry.async('base64')
+      const result = await importEmployeePhoto(userId, filename, base64Content)
+      results.push({ success: true, file: filename, userId, data: result })
+    } catch (error) {
+      results.push({ success: false, file: filename, error: error.message })
+    }
+  }
+
+  return results
+}
+
+/**
+ * Importer plusieurs photos d'employés en lot (fichiers individuels, non ZIP).
+ * Le nom du fichier (sans extension) doit correspondre au ref_employe ou au login.
+ */
+export async function importPhotosBatch(files, refEmployeToId = {}, loginToId = {}) {
+  const results = []
+
+  for (const file of files) {
+    const nomSansExtension = file.name.replace(/\.[^/.]+$/, '')
+    const userId = refEmployeToId[nomSansExtension] || loginToId[nomSansExtension.toLowerCase()]
+
+    if (!userId) {
+      console.warn(`Aucun employé trouvé pour la photo "${file.name}" (clé recherchée: "${nomSansExtension}")`)
+      results.push({ success: false, file: file.name, error: 'Employé non trouvé pour ce fichier' })
+      continue
+    }
+
+    try {
+      const base64Content = await fileToBase64(file)
+      const result = await importEmployeePhoto(userId, file.name, base64Content)
+      results.push({ success: true, file: file.name, userId, data: result })
+    } catch (error) {
+      results.push({ success: false, file: file.name, error: error.message })
+    }
+  }
+
+  return results
 }
 
 /**
@@ -380,7 +550,7 @@ export async function importEmployeesBatch(employees) {
     }
   })
 
-  return { results, refEmployeToId }
+  return { results, refEmployeToId, loginToId }
 }
 
 /**
@@ -417,6 +587,11 @@ export function parseEmployeeCSV(csvContent) {
     // Mapper les heures de travail par semaine
     if (employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours) {
       employee.weeklyhours = employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours
+    }
+
+    // Mapper le poste vers le champ job de Dolibarr
+    if (employee.poste) {  
+      employee.job = employee.poste
     }
 
     employees.push(employee)

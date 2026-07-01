@@ -3,6 +3,7 @@ import DashboardView from '../views/Backoffice/DashboardView.vue'
 import LoginView from '../views/Backoffice/LoginView.vue'
 import ImportDataView from '../views/Backoffice/ImportDataView.vue'
 import ResetDataView from '../views/Backoffice/ResetDataView.vue'
+import HolidaysView from '../views/Backoffice/HolidaysView.vue'
 import ListeSalariesView from '../views/Frontoffice/ListeSalariesView.vue'
 import CreerSalaireView from '../views/Frontoffice/CreerSalaireView.vue'
 
@@ -29,6 +30,12 @@ const routes = [
     path: '/Reset',
     name: 'Reset',
     component: ResetDataView,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/Holidays',
+    name: 'Holidays',
+    component: HolidaysView,
     meta: { requiresAuth: true }
   },
   {

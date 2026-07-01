@@ -72,13 +72,33 @@
           <div v-if="errorSalary" class="message error">{{ errorSalary }}</div>
         </div>
 
+        <div class="import-section">
+          <h2>Importer les photos des employés</h2>
+          <div class="upload-section">
+            <label for="photo-files">
+              Sélectionner un fichier ZIP contenant les photos (nom de chaque image = ref_employe, ex: "1.png", "2.png")
+            </label>
+            <input 
+              type="file" 
+              id="photo-files" 
+              @change="handlePhotoSelect($event)" 
+              accept=".zip"
+            >
+          </div>
+          <div v-if="selectedPhotoZip" class="preview-section">
+            <p>Fichier sélectionné : <strong>{{ selectedPhotoZip.name }}</strong></p>
+          </div>
+          <div v-if="messagePhoto" class="message success">{{ messagePhoto }}</div>
+          <div v-if="errorPhoto" class="message error">{{ errorPhoto }}</div>
+        </div>
+
         <div class="import-buttons-global">
           <button 
             @click="importAllData" 
             class="import-btn"
-            :disabled="(!selectedFileEmployee && !selectedFileSalary) || loadingEmployee || loadingSalary"
+            :disabled="(!selectedFileEmployee && !selectedFileSalary && !selectedPhotoZip) || loadingEmployee || loadingSalary || loadingPhoto"
           >
-            {{ loadingEmployee || loadingSalary ? 'Importation...' : 'Importer toutes les données' }}
+            {{ loadingEmployee || loadingSalary || loadingPhoto ? 'Importation...' : 'Importer toutes les données' }}
           </button>
         </div>
         <div v-if="globalMessage" class="message success">{{ globalMessage }}</div>
@@ -95,7 +115,8 @@ import {
   parseSalaryCSV, 
   importSalariesBatch,
   parseEmployeeCSV,
-  importEmployeesBatch
+  importEmployeesBatch,
+  importPhotosFromZip
 } from '@/services/Backoffice/importService'
 
 // Variables pour employés
@@ -113,6 +134,12 @@ const headersSalary = ref([])
 const loadingSalary = ref(false)
 const messageSalary = ref('')
 const errorSalary = ref('')
+
+// Variables pour photos employés (ZIP)
+const selectedPhotoZip = ref(null)
+const loadingPhoto = ref(false)
+const messagePhoto = ref('')
+const errorPhoto = ref('')
 
 // Variables globales
 const globalMessage = ref('')
@@ -158,6 +185,13 @@ const handleFileSelect = (type, event) => {
   reader.readAsText(file)
 }
 
+// Sélectionner le fichier ZIP de photos
+const handlePhotoSelect = (event) => {
+  selectedPhotoZip.value = event.target.files[0] || null
+  messagePhoto.value = ''
+  errorPhoto.value = ''
+}
+
 // Formater une valeur pour l'affichage (objets/tableaux -> JSON)
 const formatValue = (value) => {
   if (value === null || value === undefined) return ''
@@ -177,14 +211,16 @@ const importAllData = async () => {
   
   // Importer les employés si fichier sélectionné
   let refEmployeToId = {}
+  let loginToId = {}
   if (selectedFileEmployee.value && previewDataEmployee.value.length > 0) {
     loadingEmployee.value = true
     messageEmployee.value = ''
     errorEmployee.value = ''
     
     try {
-      const { results, refEmployeToId: mapping } = await importEmployeesBatch(previewDataEmployee.value)
+      const { results, refEmployeToId: mapping, loginToId: loginMapping } = await importEmployeesBatch(previewDataEmployee.value)
       refEmployeToId = mapping
+      loginToId = loginMapping || {}
       const successCount = results.filter(r => r.success).length
       const failCount = results.filter(r => !r.success).length
       totalSuccess += successCount
@@ -216,12 +252,36 @@ const importAllData = async () => {
       loadingSalary.value = false
     }
   }
+
+  // Importer les photos si un ZIP est sélectionné
+  if (selectedPhotoZip.value) {
+    loadingPhoto.value = true
+    messagePhoto.value = ''
+    errorPhoto.value = ''
+
+    try {
+      const results = await importPhotosFromZip(selectedPhotoZip.value, refEmployeToId, loginToId)
+      const successCount = results.filter(r => r.success).length
+      const failCount = results.filter(r => !r.success).length
+      totalSuccess += successCount
+      totalFail += failCount
+      messagePhoto.value = `Photos: ${successCount} succès, ${failCount} erreurs`
+      if (failCount > 0) {
+        const echecs = results.filter(r => !r.success).map(r => `${r.file} (${r.error})`).join(', ')
+        errorPhoto.value = `Échecs: ${echecs}`
+      }
+    } catch (err) {
+      errorPhoto.value = 'Erreur: ' + err.message
+    } finally {
+      loadingPhoto.value = false
+    }
+  }
   
   // Message global de résumé
   if (totalSuccess > 0 || totalFail > 0) {
     globalMessage.value = `Total: ${totalSuccess} importés, ${totalFail} erreurs`
   } else {
-    globalError.value = 'Sélectionnez au moins un fichier CSV'
+    globalError.value = 'Sélectionnez au moins un fichier CSV ou une photo'
   }
 }
 </script>
@@ -305,6 +365,16 @@ h1 {
 .data-table th {
   background-color: #f5f5f5;
   font-weight: 600;
+}
+
+.photo-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: #555;
+}
+
+.photo-list li {
+  margin-bottom: 0.25rem;
 }
 
 .import-buttons {
