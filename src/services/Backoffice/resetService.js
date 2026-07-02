@@ -364,11 +364,25 @@ export async function resetAllData() {
   console.log('📋 ÉTAPE 0: Réinitialisation de la base SQLite (toutes les tables)...')
   await resetAllSQLite()
 
-  // 1. Supprimer les paiements de salaires
-  console.log('📋 ÉTAPE 1: Suppression des paiements de salaires...')
+  // 1. Nettoyer le localStorage des paiements persistés localement
+  console.log('📋 ÉTAPE 1: Nettoyage du localStorage des paiements...')
+  const keysToRemove = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (key && key.startsWith('payments_')) {
+      keysToRemove.push(key)
+      const payments = JSON.parse(localStorage.getItem(key) || '[]')
+      console.log(`Clé ${key}: ${payments.length} paiement(s)`)
+    }
+  }
+  keysToRemove.forEach(key => localStorage.removeItem(key))
+  console.log(`Clés localStorage supprimées: ${keysToRemove.length}`)
+
+  // 2. Supprimer les paiements de salaires via l'API
+  console.log('📋 ÉTAPE 2: Suppression des paiements de salaires via API...')
   const payments = await getAllSalaryPayments()
   console.log(`Paiements trouvés: ${payments.length}`)
-  
+
   for (const payment of payments) {
     const id = payment.id || payment.rowid
     if (id) {

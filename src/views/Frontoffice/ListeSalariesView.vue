@@ -611,8 +611,9 @@ async function enregistrerPaiement() {
       localPayments.push(nouveauPaiementObj)
       localStorage.setItem(localPaymentsKey, JSON.stringify(localPayments))
 
-      nouveauPaiement.value = { date: '', montant: 0 }
-      alert('Paiement enregistré avec succès.')
+      // Ne pas réinitialiser le formulaire pour permettre d'ajouter plusieurs paiements rapidement
+      // nouveauPaiement.value = { date: '', montant: 0 }
+      alert('Paiement enregistré avec succès. Vous pouvez ajouter un autre paiement.')
     }
   } catch (e) {
     console.error('Erreur lors de l\'enregistrement du paiement :', e)

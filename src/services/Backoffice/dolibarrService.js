@@ -10,40 +10,40 @@ function getHeaders() {
   }
 }
 
-// Récupérer tous les utilisateurs (employés)
+// maka users rehetra
 export async function getUsers() {
   const response = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
   if (!response.ok) throw new Error(`Erreur getUsers: ${response.status}`)
   return await response.json()
 }
 
-// Récupérer tous les salaires
+// maka salaires 
 export async function getSalaries() {
   const response = await fetch(`${API_BASE_URL}/salaries`, { headers: getHeaders() })
   if (!response.ok) throw new Error(`Erreur getSalaries: ${response.status}`)
   return await response.json()
 }
 
-// Récupérer tous les paiements de salaires
+// maka salaires zay payer rehetra 
 export async function getSalaryPayments() {
   const response = await fetch(`${API_BASE_URL}/salaries/payments`, { headers: getHeaders() })
   if (!response.ok) throw new Error(`Erreur getSalaryPayments: ${response.status}`)
   return await response.json()
 }
 
-// Récupérer tous les produits
-export async function getProducts() {
-  const response = await fetch(`${API_BASE_URL}/products`, { headers: getHeaders() })
-  if (!response.ok) throw new Error(`Erreur getProducts: ${response.status}`)
-  return await response.json()
-}
+// // Récupérer tous les produits
+// export async function getProducts() {
+//   const response = await fetch(`${API_BASE_URL}/products`, { headers: getHeaders() })
+//   if (!response.ok) throw new Error(`Erreur getProducts: ${response.status}`)
+//   return await response.json()
+// }
 
 // Récupérer tous les entrepôts
-export async function getWarehouses() {
-  const response = await fetch(`${API_BASE_URL}/warehouses`, { headers: getHeaders() })
-  if (!response.ok) throw new Error(`Erreur getWarehouses: ${response.status}`)
-  return await response.json()
-}
+// export async function getWarehouses() {
+//   const response = await fetch(`${API_BASE_URL}/warehouses`, { headers: getHeaders() })
+//   if (!response.ok) throw new Error(`Erreur getWarehouses: ${response.status}`)
+//   return await response.json()
+// }
 
 // Récupérer tous les congés
 export async function getHolidays() {

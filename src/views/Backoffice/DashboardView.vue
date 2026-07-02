@@ -23,14 +23,14 @@
               <h2>Total payé</h2>
               <p class="stat-number">{{ formatMontant(totalPaye) }} Ar</p>
             </div>
-            <div class="stat-card">
+            <!-- <div class="stat-card">
               <h2>Congés</h2>
               <p class="stat-number">{{ holidays.length }}</p>
             </div>
             <div class="stat-card">
               <h2> Notes de frais</h2>
               <p class="stat-number">{{ expenseReports.length }}</p>
-            </div>
+            </div> -->
           </div>
 
           <div class="section">
@@ -56,6 +56,7 @@
               </div>
             </div>
 
+       
             <div class="barre-comparaison" v-if="totalSalaires > 0">
               <div
                 class="barre-homme"
@@ -75,7 +76,7 @@
           </div>
 
           <div class="section">
-            <h2 class="section-title">Montant des salaires par mois (date de règlement)</h2>
+            <h2 class="section-title">Montant des salaires par mois</h2>
 
             <div v-if="salaireParMois.length === 0" class="vide">
               Aucun salaire trouvé.
@@ -231,11 +232,15 @@ const tousLesPaiements = computed(() => {
     // Récupérer l'ID de l'employé
     const empId = payment.fk_user || payment.ref_employe || payment.user_id
     
+    // date de debut 
+    const fkSalary = payment.fk_salary || payment.fk_sal || payment.salary_id 
+
     // Récupérer la date
     let datep = payment.datep || payment.date_payment || payment.date_creation || payment.datec || payment.tms
     
     result.push({
       ref_employe: empId,
+      fk_salary: fkSalary, // raha date debut 
       montant: montant,
       datep: datep,
       dateObj: extraireDate(datep)
@@ -261,9 +266,10 @@ const listeTousLesSalaires = computed(() => {
     const montantGlobal = parseFloat(montantBase)
     if (montantGlobal > 0) {
       reglements.push({
+        id: sal.id || sal.rowid,// date debut
         ref_employe: empId,
         montant: montantGlobal,
-        dateRaw: sal.datep || sal.datesp || sal.date_debut || ""
+        dateRaw: sal.datesp || sal.date_debut || sal.date_debut || ""
       })
     }
   })
@@ -341,6 +347,18 @@ const salaireParGenre = computed(() => {
 const salaireParMois = computed(() => {
   const parMois = {}
 
+   // ⬅️ AJOUT : map id salaire -> { cle du mois, label du mois }
+  const salaireInfoParId = {}
+  listeTousLesSalaires.value.forEach(p => {
+    const dateObj = extraireDate(p.dateRaw)
+    if (p.id && dateObj && !isNaN(dateObj.getTime())) {
+      salaireInfoParId[p.id] = {
+        cle: `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}`,
+        label: dateObj.toLocaleDateString('fr-FR', { year: 'numeric', month: 'long' })
+      }
+    }
+  })
+
   // 1. Grouper les salaires par mois
   listeTousLesSalaires.value.forEach(p => {
     const dateStr = String(p.dateRaw || '').trim()
@@ -365,17 +383,20 @@ const salaireParMois = computed(() => {
     }
   })
 
-  // 2. Ajouter les paiements par mois
+  // 2. Ajouter les paiements par mois en utilisant la date de début du salaire
   tousLesPaiements.value.forEach(p => {
-    if (!p.dateObj) return
-    
-    const cle = `${p.dateObj.getFullYear()}-${String(p.dateObj.getMonth() + 1).padStart(2, '0')}`
-    
+    const salaryId = p.fk_salary
+    const salaryInfo = salaireInfoParId[salaryId]
+
+    if (!salaryInfo) return
+
+    const cle = salaryInfo.cle
+
     if (!parMois[cle]) {
-      parMois[cle] = { 
-        mois: p.dateObj.toLocaleDateString('fr-FR', { year: 'numeric', month: 'long' }), 
-        cle: cle, 
-        count: 0, 
+      parMois[cle] = {
+        mois: salaryInfo.label,
+        cle: cle,
+        count: 0,
         total: 0,
         paye: 0
       }
@@ -385,6 +406,7 @@ const salaireParMois = computed(() => {
 
   return Object.values(parMois).sort((a, b) => a.cle.localeCompare(b.cle))
 })
+
 
 function formatMontant(montant) {
   return Number(montant).toLocaleString('fr-FR', { 
