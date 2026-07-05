@@ -132,8 +132,15 @@ export async function createMultiplePayments(salaryId, paiements) {
   
   for (const paiement of paiements) {
     try {
+      // IMPORTANT: on n'envoie PAS fk_salary (ni salary) dans le body.
+      // Le contrôleur Dolibarr (Salaries::addPayment) fixe déjà
+      // $paymentsalary->fk_salary = $id (depuis l'URL /salaries/{id}/payments)
+      // AVANT de boucler sur request_data et d'écraser les propriétés avec
+      // $paymentsalary->$field = $value. Si on envoie fk_salary ici et que sa
+      // valeur est invalide/NaN côté client (-> null en JSON), elle écrase la
+      // bonne valeur déjà fixée par le serveur. C'est la cause du paiement
+      // orphelin (salary=NULL) constaté en base.
       const paymentData = {
-        fk_salary: Number(paiement.fk_salary || salaryId), // Utiliser 'fk_salary' car c'est ce que l'API renvoie
         fk_user: paiement.fk_user,
         chid: paiement.chid || 1,
         datep: paiement.datep,
@@ -143,6 +150,10 @@ export async function createMultiplePayments(salaryId, paiements) {
         paiementtype: paiement.paiementtype || 0,
         label: paiement.label || `Paiement du ${new Date(paiement.datep * 1000).toLocaleDateString('fr-FR')}`,
         status: paiement.status || 1
+      }
+      // accountid est obligatoire côté API si le module Banque est activé (Salaries::$FIELDSPAYMENT)
+      if (paiement.accountid !== undefined) {
+        paymentData.accountid = paiement.accountid
       }
 
       console.log(`Création paiement sur salaire ${salaryId}:`, paymentData)

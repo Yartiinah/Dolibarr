@@ -353,6 +353,54 @@ async function resetAllSQLite() {
 }
 
 /**
+ * Nettoyage des paiements de salaire "invisibles" pour l'API classique.
+ *
+ * Contexte : GET /salaries/payments ne renvoie pas les paiements dont la
+ * colonne 'salary' est NULL (probablement à cause d'un JOIN avec llx_salary
+ * côté module Dolibarr). On n'a pas accès au code PHP du module pour corriger
+ * ça côté serveur, donc on récupère les IDs réels des paiements créés depuis
+ * cette application via le localStorage (voir ListeSalariesView.vue, clé
+ * `payments_{salaireId}`, qui stocke l'ID retourné par l'API à la création),
+ * et on tente une suppression directe par ID — sans dépendre du listing.
+ */
+async function cleanLocalTrackedPayments() {
+  let deleted = 0
+  const keysToRemove = []
+
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (key && key.startsWith('payments_')) {
+      keysToRemove.push(key)
+    }
+  }
+
+  console.log(`Clés localStorage de paiements trouvées: ${keysToRemove.length}`)
+
+  for (const key of keysToRemove) {
+    try {
+      const localPayments = JSON.parse(localStorage.getItem(key) || '[]')
+      for (const p of localPayments) {
+        // On ignore les faux IDs générés en fallback (Date.now()), trop grands
+        // pour être des IDs réels de la base, et donc inutiles à tenter.
+        if (p.id && Number(p.id) < 1000000000000) {
+          const ok = await deleteSalaryPayment(p.id)
+          if (ok) deleted++
+        }
+      }
+    } catch (e) {
+      console.warn(`Erreur lecture localStorage pour ${key}:`, e)
+    }
+  }
+
+  // On nettoie le localStorage dans tous les cas, pour que l'interface
+  // n'affiche plus ces paiements même si l'API n'a pas pu confirmer leur suppression.
+  keysToRemove.forEach(key => localStorage.removeItem(key))
+  console.log(`✅ Paiements suivis localement supprimés/nettoyés: ${deleted} (sur ${keysToRemove.length} clé(s))`)
+
+  return deleted
+}
+
+/**
  * Réinitialiser toutes les données
  */
 export async function resetAllData() {
@@ -364,25 +412,11 @@ export async function resetAllData() {
   console.log('📋 ÉTAPE 0: Réinitialisation de la base SQLite (toutes les tables)...')
   await resetAllSQLite()
 
-  // 1. Nettoyer le localStorage des paiements persistés localement
-  console.log('📋 ÉTAPE 1: Nettoyage du localStorage des paiements...')
-  const keysToRemove = []
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (key && key.startsWith('payments_')) {
-      keysToRemove.push(key)
-      const payments = JSON.parse(localStorage.getItem(key) || '[]')
-      console.log(`Clé ${key}: ${payments.length} paiement(s)`)
-    }
-  }
-  keysToRemove.forEach(key => localStorage.removeItem(key))
-  console.log(`Clés localStorage supprimées: ${keysToRemove.length}`)
-
-  // 2. Supprimer les paiements de salaires via l'API
-  console.log('📋 ÉTAPE 2: Suppression des paiements de salaires via API...')
+  // 1. Supprimer les paiements de salaires
+  console.log('📋 ÉTAPE 1: Suppression des paiements de salaires...')
   const payments = await getAllSalaryPayments()
   console.log(`Paiements trouvés: ${payments.length}`)
-
+  
   for (const payment of payments) {
     const id = payment.id || payment.rowid
     if (id) {
@@ -390,6 +424,11 @@ export async function resetAllData() {
       if (deleted) deletedCount++
     }
   }
+
+  // 1bis. Nettoyer les paiements suivis localement (invisibles via GET /salaries/payments)
+  console.log('📋 ÉTAPE 1bis: Nettoyage des paiements suivis dans le localStorage...')
+  const localCleaned = await cleanLocalTrackedPayments()
+  deletedCount += localCleaned
 
   // 2. Supprimer les salaires
   console.log('📋 ÉTAPE 2: Suppression des salaires...')
