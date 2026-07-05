@@ -43,9 +43,9 @@ export async function createSalary(salaryData) {
 /**
  * Mettre à jour un salaire existant (par exemple le montant)
  */
-export async function updateSalary(salaryId, data) {
+export async function updateSalary(id, data) {
   try {
-    const response = await fetch(`${API_BASE_URL}/salaries/${salaryId}`, {
+    const response = await fetch(`${API_BASE_URL}/salaries/${id}`, {
       method: 'PUT',
       headers: getHeaders(),
       body: JSON.stringify(data)
@@ -70,12 +70,12 @@ export async function updateSalary(salaryId, data) {
  * Récupérer TOUS les paiements de salaires (table salary_payments)
  * Aucun filtre, retourne tout ce que l'API renvoie
  */
-export async function getSalaryPayments(salaryId) {
+export async function getSalaryPayments(id) {
   try {
-    console.log(`Récupération des paiements pour le salaire ${salaryId}...`)
+    console.log(`Récupération des paiements pour le salaire ${id}...`)
 
     // Utiliser sqlfilters pour filtrer directement au niveau de l'API
-    const response = await fetch(`${API_BASE_URL}/salaries/payments?sqlfilters=fk_salary=${salaryId}`, {
+    const response = await fetch(`${API_BASE_URL}/salaries/payments?sqlfilters=fk_salary=${id}`, {
       method: 'GET',
       headers: getHeaders()
     })
@@ -127,7 +127,7 @@ export async function getSalaryPayments(salaryId) {
 /**
  * Créer plusieurs paiements sur un salaire (table salary_payments)
  */
-export async function createMultiplePayments(salaryId, paiements) {
+export async function createMultiplePayments(id, paiements) {
   const results = []
   
   for (const paiement of paiements) {
@@ -156,9 +156,9 @@ export async function createMultiplePayments(salaryId, paiements) {
         paymentData.accountid = paiement.accountid
       }
 
-      console.log(`Création paiement sur salaire ${salaryId}:`, paymentData)
+      console.log(`Création paiement sur salaire ${id}:`, paymentData)
       
-      const response = await fetch(`${API_BASE_URL}/salaries/${salaryId}/payments`, {
+      const response = await fetch(`${API_BASE_URL}/salaries/${id}/payments`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(paymentData)

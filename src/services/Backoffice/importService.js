@@ -328,12 +328,23 @@ export async function importSalariesBatch(salaries, refEmployeToId = {}) {
       if (userId) {
         finalSalaryData.fk_user = userId
       } else {
-        console.warn(`Impossible de trouver l'ID pour ref_employe "${finalSalaryData.ref_employe}"`)
+        // Employé introuvable (ex: rejeté au parsing pour heures négatives, ou ref_employe invalide).
+        // On ne crée pas un salaire orphelin sans employé valide : on rejette toute la ligne.
+        console.warn(`⛔ Salaire ${ref} ignoré : impossible de trouver l'employé pour ref_employe "${finalSalaryData.ref_employe}"`)
+        results.push({ success: false, error: `Employé introuvable pour ref_employe "${finalSalaryData.ref_employe}"`, type: 'salary' })
+        continue
       }
 
-      // Montant total du salaire = colonne montant du CSV
+      // Montant total du salaire = colonne montant du CSV.
+      // Filet de sécurité : on revalide ici aussi (négatif/invalide -> on rejette tout le salaire).
       if (finalSalaryData.montant) {
-        finalSalaryData.amount = parseFloat(finalSalaryData.montant.replace(',', '.'))
+        const montantNum = parseFloat(String(finalSalaryData.montant).replace(',', '.'))
+        if (isNaN(montantNum) || montantNum < 0) {
+          console.warn(`⛔ Salaire ${ref} ignoré : montant invalide ou négatif (${finalSalaryData.montant})`)
+          results.push({ success: false, error: `Montant invalide ou négatif (${finalSalaryData.montant})`, type: 'salary' })
+          continue
+        }
+        finalSalaryData.amount = montantNum
       }
       // Label du salaire = sans "- Paiement X"
       finalSalaryData.label = `Salaire ${ref}`
@@ -352,11 +363,20 @@ export async function importSalariesBatch(salaries, refEmployeToId = {}) {
       if (payments.length > 0 && salaryId) {
         for (let i = 0; i < payments.length; i++) {
           const p = payments[i]
+
+          // Filet de sécurité : un paiement négatif ne doit jamais être envoyé à l'API
+          const montantPaiement = parseFloat(p.amount)
+          if (isNaN(montantPaiement) || montantPaiement < 0) {
+            console.warn(`⛔ Paiement ${i + 1} pour salaire ${ref} ignoré : montant invalide ou négatif (${p.amount})`)
+            results.push({ success: false, error: `Montant de paiement invalide ou négatif (${p.amount})`, type: 'payment' })
+            continue
+          }
+
           try {
             const paymentData = {
               fk_salary: salaryId,
               datep: p.datep,
-              amount: p.amount,
+              amount: montantPaiement,
               label: `Salaire ${ref} - Paiement ${i + 1}`
             }
             console.log(`Création paiement ${i + 1}/${payments.length} pour salaire ${ref}:`, paymentData)
@@ -384,18 +404,44 @@ export async function importSalariesBatch(salaries, refEmployeToId = {}) {
  */
 export function parseSalaryCSV(csvContent) {
   const lines = csvContent.split('\n')
-  const headers = parseCSVLine(lines[0]).map(h => h.trim())
+  const headers = parseCSVLine(lines[0]).map(h => h.trim().toLowerCase())
   const salaries = []
 
   function convertDate(dateStr) {
     if (!dateStr) return null
     const cleanStr = dateStr.replace(/['"]/g, '').trim()
-    const parts = cleanStr.split('/')
-    if (parts.length === 3) {
-      const year = parts[2].length === 2 ? `20${parts[2]}` : parts[2]
-      return `${year}-${parts[1]}-${parts[0]}`
+    if (!cleanStr) return null
+
+    // Déjà au format ISO (YYYY-MM-DD ou YYYY/MM/DD) -> on normalise juste le séparateur
+    const isoMatch = cleanStr.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/)
+    if (isoMatch) {
+      const [, year, month, day] = isoMatch
+      return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
     }
-    return cleanStr
+
+    // Format d'origine attendu (cf. capture d'import) : DD/MM/YYYY ou DD-MM-YYYY,
+    // avec année sur 2 ou 4 chiffres. On normalise toujours vers YYYY-MM-DD.
+    const parts = cleanStr.split(/[/-]/)
+    if (parts.length === 3) {
+      let [day, month, year] = parts
+      if (year.length === 2) year = `20${year}`
+      day = day.padStart(2, '0')
+      month = month.padStart(2, '0')
+      return `${year}-${month}-${day}`
+    }
+
+    console.warn(`⚠️ Format de date non reconnu, valeur ignorée: "${dateStr}"`)
+    return null
+  }
+
+  /**
+   * Parse un nombre en gérant la virgule comme séparateur décimal.
+   * Retourne null si vide/absent, NaN si invalide (à vérifier par l'appelant).
+   */
+  function parseNombre(str) {
+    if (str === undefined || str === null || String(str).trim() === '') return null
+    const num = parseFloat(String(str).trim().replace(',', '.'))
+    return num
   }
 
   for (let i = 1; i < lines.length; i++) {
@@ -405,12 +451,24 @@ export function parseSalaryCSV(csvContent) {
     const salary = {}
 
     headers.forEach((header, index) => {
-      salary[header] = values[index]?.trim()
+      // ?? '' : une colonne vide/absente ne doit jamais planter le parsing plus loin
+      salary[header] = values[index]?.trim() ?? ''
     })
 
     if (salary.ref_employe) salary.fk_user = salary.ref_employe
-    if (salary.montant) {
-      salary.amount = salary.montant.replace(',', '.')
+
+    // Validation du montant : refuser la ligne entière si négatif ou invalide
+    if (salary.montant !== '') {
+      const montantNum = parseNombre(salary.montant)
+      if (montantNum === null || isNaN(montantNum)) {
+        console.warn(`⛔ Ligne ${salary.ref_salaire || i} ignorée : montant invalide (${salary.montant})`)
+        continue
+      }
+      if (montantNum < 0) {
+        console.warn(`⛔ Ligne ${salary.ref_salaire || i} ignorée : montant négatif refusé (${salary.montant})`)
+        continue
+      }
+      salary.amount = montantNum
     }
 
     if (salary.date_debut) salary.datesp = convertDate(salary.date_debut)
@@ -427,13 +485,25 @@ export function parseSalaryCSV(csvContent) {
         const paiementStr = salary.paiement.trim()
         const paiementsValides = []
 
-        const regexTranche = /\[\s*['"]?(\d{2}\/\d{2}\/\d{2,4})['"]?\s*,\s*(\d+(?:[\.,]\d+)?)\s*\]/g
+        // Capture aussi un signe négatif optionnel sur le montant, pour pouvoir le détecter et rejeter la ligne
+        const regexTranche = /\[\s*['"]?(\d{2}[/-]\d{2}[/-]\d{2,4})['"]?\s*,\s*(-?\d+(?:[.,]\d+)?)\s*\]/g
         let match
+        let paiementNegatifTrouve = false
 
         while ((match = regexTranche.exec(paiementStr)) !== null) {
           const datePaiement = match[1]
-          const montantPaiement = match[2].replace(',', '.')
+          const montantPaiement = parseFloat(match[2].replace(',', '.'))
+
+          if (montantPaiement < 0) {
+            paiementNegatifTrouve = true
+            break
+          }
           paiementsValides.push([datePaiement, montantPaiement])
+        }
+
+        if (paiementNegatifTrouve) {
+          console.warn(`⛔ Ligne ${salary.ref_salaire || i} ignorée : paiement négatif détecté dans la colonne paiement (${paiementStr})`)
+          continue
         }
 
         if (paiementsValides.length > 0) {
@@ -443,7 +513,7 @@ export function parseSalaryCSV(csvContent) {
             const [datePaiement, montant] = paiement
             const salaryClone = { ...salary }
             salaryClone.datep = convertDate(datePaiement)
-            salaryClone.amount = Number(montant)
+            salaryClone.amount = montant
             salaryClone.label = `${salary.label} - Paiement ${index + 1}`
             console.log(`=> Préparation ligne paiement : Datep = ${salaryClone.datep}, Amount = ${salaryClone.amount}`)
             salaries.push(salaryClone)
@@ -472,6 +542,12 @@ export function parseSalaryCSV(csvContent) {
  */
 export async function importEmployee(employeeData) {
   try {
+    // Filet de sécurité : Dolibarr rejette la création si l'email est vide/invalide
+    if (!employeeData.email || employeeData.email.trim() === '') {
+      const baseLogin = employeeData.login || employeeData.identifiant || `employe${employeeData.ref_employe || Date.now()}`
+      employeeData = { ...employeeData, email: `${baseLogin}@example.com` }
+    }
+
     console.log('📤 Données employé envoyées à Dolibarr:', JSON.stringify(employeeData, null, 2))
     const response = await fetch(`${API_BASE_URL}/users`, {
       method: 'POST',
@@ -481,8 +557,14 @@ export async function importEmployee(employeeData) {
 
     if (!response.ok) {
       const errorText = await response.text()
-      const errorData = JSON.parse(errorText)
-      if (errorData.error && errorData.error[0] && errorData.error[0].includes('existe déjà')) {
+      let errorData = null
+      try {
+        errorData = JSON.parse(errorText)
+      } catch (e) {
+        // Réponse non-JSON (ex: page d'erreur HTML) — on gardera errorText brut
+      }
+
+      if (errorData?.error?.[0]?.includes('existe déjà')) {
         const usersResponse = await fetch(`${API_BASE_URL}/users`, { headers: getHeaders() })
         const users = await usersResponse.json()
         const existingUser = users.find(u => u.login === employeeData.login)
@@ -492,7 +574,11 @@ export async function importEmployee(employeeData) {
           original_login: employeeData.login
         }
       }
-      throw new Error(`Erreur lors de l'import de l'employé: ${response.status}`)
+
+      // On expose le message réel de Dolibarr pour pouvoir diagnostiquer (ex: champ manquant, type invalide...)
+      const detailMessage = errorData?.error?.message || errorData?.error?.[0] || errorData?.message || errorText
+      console.error(`Réponse d'erreur brute Dolibarr (${response.status}):`, errorText)
+      throw new Error(`Erreur lors de l'import de l'employé (${response.status}): ${detailMessage}`)
     }
 
     const result = await response.json()
@@ -558,7 +644,7 @@ export async function importEmployeesBatch(employees) {
  */
 export function parseEmployeeCSV(csvContent) {
   const lines = csvContent.split('\n')
-  const headers = parseCSVLine(lines[0]).map(h => h.trim())
+  const headers = parseCSVLine(lines[0]).map(h => h.trim().toLowerCase())
   const employees = []
 
   for (let i = 1; i < lines.length; i++) {
@@ -568,7 +654,8 @@ export function parseEmployeeCSV(csvContent) {
     const employee = {}
 
     headers.forEach((header, index) => {
-      employee[header] = values[index]?.trim()
+      // ?? '' : une colonne vide/absente ne doit jamais planter le parsing plus loin
+      employee[header] = values[index]?.trim() ?? ''
     })
 
     if (employee.identifiant) {
@@ -576,7 +663,8 @@ export function parseEmployeeCSV(csvContent) {
     }
 
     if (employee.genre) {
-      const genreLower = employee.genre.toLowerCase()
+      // Comparaison insensible à la casse : "Homme", "HOMME", "homme" sont équivalents
+      const genreLower = employee.genre.trim().toLowerCase()
       if (genreLower === 'homme' || genreLower === 'h') {
         employee.gender = 'man'
       } else if (genreLower === 'femme' || genreLower === 'f') {
@@ -584,14 +672,32 @@ export function parseEmployeeCSV(csvContent) {
       }
     }
 
-    // Mapper les heures de travail par semaine
-    if (employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours) {
-      employee.weeklyhours = employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours
+    // Mapper les heures de travail par semaine, en refusant les valeurs négatives ou invalides
+    const heuresRaw = employee.heures_travail || employee.heure_travail_semaine || employee.heures || employee.weeklyhours
+    if (heuresRaw) {
+      const heuresNum = parseFloat(String(heuresRaw).replace(',', '.'))
+      if (isNaN(heuresNum)) {
+        console.warn(`⛔ Employé ${employee.ref_employe || i} ignoré : heures de travail invalides (${heuresRaw})`)
+        continue
+      }
+      if (heuresNum < 0) {
+        console.warn(`⛔ Employé ${employee.ref_employe || i} ignoré : heures de travail négatives refusées (${heuresRaw})`)
+        continue
+      }
+      employee.weeklyhours = heuresNum
     }
 
     // Mapper le poste vers le champ job de Dolibarr
-    if (employee.poste) {  
+    if (employee.poste) {
       employee.job = employee.poste
+    }
+
+    // Dolibarr exige un email syntaxiquement valide pour créer un utilisateur.
+    // Le CSV ne fournit pas cette colonne -> on en génère un par défaut à partir du login,
+    // sauf si une colonne "email" existe déjà et contient une valeur.
+    if (!employee.email || employee.email.trim() === '') {
+      const baseLogin = employee.login || employee.identifiant || `employe${employee.ref_employe || i}`
+      employee.email = `${baseLogin}@example.com`
     }
 
     employees.push(employee)

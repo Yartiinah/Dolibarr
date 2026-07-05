@@ -121,16 +121,49 @@
                 <th>Date</th>
                 <th>Montant</th>
                 <th>Type</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(p, idx) in paiementsSalaireSelectionne" :key="idx">
-                <td>{{ formaterDate(p.datepaye || p.datep) }}</td>
-                <td class="montant">{{ formatMontant(p.amount) }} Ar</td>
-                <td>{{ p.label || '-' }}</td>
+              <tr v-for="(p, idx) in paiementsSalaireSelectionne" :key="p.id || idx">
+                <td>
+                  <template v-if="editingPaymentId === (p.id || `${idx}`)">
+                    <input v-model="editedPayment.date" type="date" class="form-control" :min="dateDebutPaiement" :max="dateFinPaiement" />
+                  </template>
+                  <template v-else>
+                    {{ formaterDate(p.datepaye || p.datep) }}
+                  </template>
+                </td>
+                <td class="montant">
+                  <template v-if="editingPaymentId === (p.id || `${idx}`)">
+                    <input v-model.number="editedPayment.amount" type="number" class="form-control" />
+                  </template>
+                  <template v-else>
+                    {{ formatMontant(p.amount) }} Ar
+                  </template>
+                </td>
+                <td>
+                  <template v-if="editingPaymentId === (p.id || `${idx}`)">
+                    <span class="badge non">Modification</span>
+                  </template>
+                  <template v-else>
+                    {{ p.status === 'annule' ? `${p.label || '-'} (annulé)` : (p.label || '-') }}
+                  </template>
+                </td>
+                <td>
+                  <template v-if="editingPaymentId === (p.id || `${idx}`)">
+                    <button class="btn-action btn-save" @click="sauvegarderPaiement(p)">Enregistrer</button>
+                    <button class="btn-action btn-secondary" @click="annulerEditionPaiement">Annuler</button>
+                  </template>
+                  <template v-else>
+                    <button v-if="p.status !== 'annule'" class="btn-action btn-secondary" @click="demarrerEditionPaiement(p, idx)">Modifier</button>
+                    <button v-if="p.status !== 'annule'" class="btn-action btn-secondary" @click="annulerPaiement(p)">Annuler</button>
+                    <button class="btn-action btn-danger" @click="supprimerPaiement(p)">Supprimer</button>
+                  </template>
+                </td>
               </tr>
               <tr v-if="paiementsSalaireSelectionne.length === 0">
-                <td colspan="3" class="text-center">Aucun paiement enregistré pour ce salaire.</td>
+                <td colspan="4" class="text-center">Aucun paiement enregistré pour ce salaire.</td>
               </tr>
             </tbody>
           </table>
@@ -142,21 +175,32 @@
 
           <!-- FORMULAIRE DE PAIEMENT SI RESTE À PAYER -->
           <div v-if="resteAPayer > 0" class="form-paiement">
-            <h3 class="details-soustitre">Ajouter un paiement</h3>
+            <h3 class="details-soustitre">Ajouter des paiements</h3>
+            <p class="apercu-nouveau-montant">Vous pouvez saisir jusqu’à 2 paiements dans un même enregistrement.</p>
 
-            <div class="form-paiement-grid">
+            <div v-for="(paiement, index) in nouveauxPaiements" :key="index" class="form-paiement-grid" style="margin-bottom: 1rem;">
               <div>
-                <label>Date du paiement</label>
-                <input v-model="nouveauPaiement.date" type="date" class="form-control" />
+                <label>Date du paiement {{ index + 1 }}</label>
+                <input
+                  v-model="nouveauxPaiements[index].date"
+                  type="date"
+                  class="form-control"
+                  :min="dateDebutPaiement"
+                  :max="dateFinPaiement"
+                />
               </div>
               <div>
-                <label>Montant</label>
-                <input v-model="nouveauPaiement.montant" type="number" class="form-control" :max="resteAPayer" />
+                <label>Montant {{ index + 1 }}</label>
+                <input v-model.number="nouveauxPaiements[index].montant" type="number" class="form-control" :max="resteAPayer" />
               </div>
             </div>
 
+            <p v-if="dateDebutPaiement && dateFinPaiement" class="apercu-nouveau-montant">
+              La date du paiement doit être comprise entre <strong>{{ dateDebutPaiement }}</strong> et <strong>{{ dateFinPaiement }}</strong>.
+            </p>
+
             <button class="btn-paiement" @click="enregistrerPaiement" :disabled="enregistrementEnCours">
-              {{ enregistrementEnCours ? 'Enregistrement...' : 'Enregistrer le paiement' }}
+              {{ enregistrementEnCours ? 'Enregistrement...' : 'Enregistrer les paiements' }}
             </button>
           </div>
         </div>
@@ -180,13 +224,102 @@ const filtres = ref({ nom: '', genre: '', mois: '' })
 const salaireSelectionne = ref(null)
 const paiementsSalaireSelectionne = ref([])
 const chargementPaiements = ref(false)
-const nouveauPaiement = ref({ date: '', montant: 0 })
+const nouveauxPaiements = ref([
+  { date: '', montant: 0 },
+  { date: '', montant: 0 }
+])
 const enregistrementEnCours = ref(false)
+const editingPaymentId = ref(null)
+const editedPayment = ref({ date: '', amount: 0 })
 
 // État pour la modification du montant total du salaire
 const modeModifMontant = ref(false)
 const montantAAjouter = ref(0)
 const modifEnCours = ref(false)
+
+function parseDateValue(value) {
+  if (!value) return null
+
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value
+  }
+
+  if (typeof value === 'number') {
+    return new Date(value * 1000)
+  }
+
+  const text = String(value).trim()
+  if (!text) return null
+
+  const isoMatch = text.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch
+    return new Date(Number(y), Number(m) - 1, Number(d))
+  }
+
+  const slashMatch = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  if (slashMatch) {
+    const [, d, m, y] = slashMatch
+    return new Date(Number(y), Number(m) - 1, Number(d))
+  }
+
+  const parsed = new Date(text)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function formatDateForInput(date) {
+  if (!date) return ''
+  const y = date.getFullYear()
+  const m = `${date.getMonth() + 1}`.padStart(2, '0')
+  const d = `${date.getDate()}`.padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function validatePaymentDate(dateValue, salaire) {
+  const date = parseDateValue(dateValue)
+  if (!date) {
+    return { valid: false, reason: 'Veuillez sélectionner une date valide.' }
+  }
+
+  const dateDebut = parseDateValue(salaire?.date_debut)
+  const dateFin = parseDateValue(salaire?.date_fin)
+
+  if (!dateDebut || !dateFin) {
+    return { valid: true, reason: '' }
+  }
+
+  const normalizedDate = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const start = new Date(dateDebut.getFullYear(), dateDebut.getMonth(), dateDebut.getDate())
+  const end = new Date(dateFin.getFullYear(), dateFin.getMonth(), dateFin.getDate())
+
+  if (normalizedDate < start) {
+    return {
+      valid: false,
+      reason: `La date du paiement ne peut pas être antérieure à la date de début (${formatDateForInput(dateDebut)}).`
+    }
+  }
+
+  if (normalizedDate > end) {
+    return {
+      valid: false,
+      reason: `La date du paiement ne peut pas être postérieure à la date de fin (${formatDateForInput(dateFin)}).`
+    }
+  }
+
+  return { valid: true, reason: '' }
+}
+
+const dateDebutPaiement = computed(() => {
+  if (!salaireSelectionne.value?.date_debut) return ''
+  const parsed = parseDateValue(salaireSelectionne.value.date_debut)
+  return parsed ? formatDateForInput(parsed) : ''
+})
+
+const dateFinPaiement = computed(() => {
+  if (!salaireSelectionne.value?.date_fin) return ''
+  const parsed = parseDateValue(salaireSelectionne.value.date_fin)
+  return parsed ? formatDateForInput(parsed) : ''
+})
 
 onMounted(async () => {
   try {
@@ -457,7 +590,9 @@ function formatMontant(v) {
 
 // Total déjà payé pour le salaire sélectionné
 const totalPaye = computed(() => {
-  return paiementsSalaireSelectionne.value.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0)
+  return paiementsSalaireSelectionne.value
+    .filter((p) => p.status !== 'annule')
+    .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0)
 })
 
 // Reste à payer pour le salaire sélectionné
@@ -471,7 +606,10 @@ const resteAPayer = computed(() => {
 async function voirDetails(item) {
   salaireSelectionne.value = item
   paiementsSalaireSelectionne.value = []
-  nouveauPaiement.value = { date: '', montant: 0 }
+  nouveauxPaiements.value = [
+    { date: '', montant: 0 },
+    { date: '', montant: 0 }
+  ]
   modeModifMontant.value = false
   montantAAjouter.value = 0
 
@@ -513,6 +651,70 @@ function fermerDetails() {
   paiementsSalaireSelectionne.value = []
   modeModifMontant.value = false
   montantAAjouter.value = 0
+  editingPaymentId.value = null
+  editedPayment.value = { date: '', amount: 0 }
+}
+
+function persistPayments() {
+  if (!salaireSelectionne.value?.salaire_id) return
+  const localPaymentsKey = `payments_${salaireSelectionne.value.salaire_id}`
+  localStorage.setItem(localPaymentsKey, JSON.stringify(paiementsSalaireSelectionne.value))
+}
+
+function demarrerEditionPaiement(payment, index) {
+  editingPaymentId.value = payment.id || `${index}`
+  editedPayment.value = {
+    date: payment.datepaye || payment.datep
+      ? formatDateForInput(new Date((payment.datepaye || payment.datep) * 1000))
+      : '',
+    amount: Number(payment.amount) || 0
+  }
+}
+
+function annulerEditionPaiement() {
+  editingPaymentId.value = null
+  editedPayment.value = { date: '', amount: 0 }
+}
+
+function sauvegarderPaiement(payment) {
+  if (!editedPayment.value.date || Number(editedPayment.value.amount) <= 0) {
+    alert('Veuillez renseigner une date et un montant valides.')
+    return
+  }
+
+  const validation = validatePaymentDate(editedPayment.value.date, salaireSelectionne.value)
+  if (!validation.valid) {
+    alert(validation.reason)
+    return
+  }
+
+  const dateObj = new Date(editedPayment.value.date)
+  const timestamp = Math.floor(dateObj.getTime() / 1000)
+  const montant = Number(editedPayment.value.amount)
+
+  payment.datep = timestamp
+  payment.datepaye = timestamp
+  payment.amount = montant
+  payment.amounts = { 0: montant }
+  payment.label = `Paiement du ${editedPayment.value.date}`
+  payment.status = payment.status === 'annule' ? 'annule' : 1
+
+  persistPayments()
+  annulerEditionPaiement()
+  alert('Paiement modifié avec succès.')
+}
+
+function annulerPaiement(payment) {
+  payment.status = 'annule'
+  payment.label = `${payment.label || 'Paiement'} (annulé)`
+  payment.amount = 0
+  persistPayments()
+}
+
+function supprimerPaiement(payment) {
+  if (!confirm('Supprimer ce paiement ?')) return
+  paiementsSalaireSelectionne.value = paiementsSalaireSelectionne.value.filter((p) => (p.id || p.rowid) !== (payment.id || payment.rowid))
+  persistPayments()
 }
 
 // Ouvrir le formulaire de modification du montant
@@ -562,58 +764,86 @@ async function enregistrerModifMontant() {
 
 async function enregistrerPaiement() {
   if (!salaireSelectionne.value || !salaireSelectionne.value.salaire_id) return
-  if (!nouveauPaiement.value.date || Number(nouveauPaiement.value.montant) <= 0) {
-    alert('Veuillez renseigner une date et un montant valides.')
+
+  const paiementsAEnregistrer = nouveauxPaiements.value
+    .map((entry) => ({
+      date: entry.date,
+      montant: Number(entry.montant)
+    }))
+    .filter((entry) => entry.date && entry.montant > 0)
+
+  if (paiementsAEnregistrer.length === 0) {
+    alert('Veuillez renseigner au moins une date et un montant valides.')
+    return
+  }
+
+  const totalSaisi = paiementsAEnregistrer.reduce((sum, entry) => sum + entry.montant, 0)
+  if (totalSaisi > resteAPayer.value) {
+    alert(`Le montant total saisi (${formatMontant(totalSaisi)} Ar) dépasse le reste à payer (${formatMontant(resteAPayer.value)} Ar).`)
+    return
+  }
+
+  const validations = paiementsAEnregistrer.map((entry) => validatePaymentDate(entry.date, salaireSelectionne.value))
+  const invalid = validations.find((validation) => !validation.valid)
+  if (invalid) {
+    alert(invalid.reason)
     return
   }
 
   enregistrementEnCours.value = true
   try {
-    const dateObj = new Date(nouveauPaiement.value.date)
-    const timestamp = Math.floor(dateObj.getTime() / 1000)
-    const montant = Number(nouveauPaiement.value.montant)
+    const paiementsPayload = paiementsAEnregistrer.map((entry) => {
+      const dateObj = new Date(entry.date)
+      const timestamp = Math.floor(dateObj.getTime() / 1000)
+      const montant = Number(entry.montant)
 
-    const paiement = {
-      fk_salary: salaireSelectionne.value.salaire_id,
-      fk_user: salaireSelectionne.value.fk_user,
-      chid: 1,
-      datep: timestamp,
-      datepaye: timestamp,
-      amount: montant,
-      amounts: { 0: montant },
-      accountid: 1,
-      paiementtype: 0,
-      num_payment: '',
-      label: `Paiement du ${nouveauPaiement.value.date}`,
-      status: 1
-    }
-
-    const results = await createMultiplePayments(salaireSelectionne.value.salaire_id, [paiement])
-    const erreur = results.find(r => r.error)
-
-    if (erreur) {
-      alert(`Échec de l'enregistrement du paiement : ${erreur.message}`)
-    } else {
-      // Ajouter le paiement directement dans la liste locale (plus fiable que recharger depuis l'API)
-      const nouveauPaiementObj = {
-        id: results[0]?.id || results[0]?.rowid || Date.now(), // Utiliser l'ID retourné ou un timestamp
-        fk_salary: String(salaireSelectionne.value.salaire_id),
-        datepaye: timestamp,
+      return {
+        fk_salary: salaireSelectionne.value.salaire_id,
+        fk_user: salaireSelectionne.value.fk_user,
+        chid: 1,
         datep: timestamp,
+        datepaye: timestamp,
         amount: montant,
-        label: `Paiement du ${nouveauPaiement.value.date}`
+        amounts: { 0: montant },
+        accountid: 1,
+        paiementtype: 0,
+        num_payment: '',
+        label: `Paiement du ${entry.date}`,
+        status: 1
       }
-      paiementsSalaireSelectionne.value.push(nouveauPaiementObj)
+    })
 
-      // Sauvegarder dans le localStorage pour persistance
+    const results = await createMultiplePayments(salaireSelectionne.value.salaire_id, paiementsPayload)
+    const erreurs = results.filter((r) => r.error)
+
+    if (erreurs.length > 0) {
+      alert(`Échec de l'enregistrement de certains paiements : ${erreurs[0].message}`)
+    } else {
       const localPaymentsKey = `payments_${salaireSelectionne.value.salaire_id}`
       const localPayments = JSON.parse(localStorage.getItem(localPaymentsKey) || '[]')
-      localPayments.push(nouveauPaiementObj)
-      localStorage.setItem(localPaymentsKey, JSON.stringify(localPayments))
 
-      // Ne pas réinitialiser le formulaire pour permettre d'ajouter plusieurs paiements rapidement
-      // nouveauPaiement.value = { date: '', montant: 0 }
-      alert('Paiement enregistré avec succès. Vous pouvez ajouter un autre paiement.')
+      paiementsPayload.forEach((payload, index) => {
+        const result = results[index]
+        if (!result?.error) {
+          const nouveauPaiementObj = {
+            id: result?.id || result?.rowid || Date.now() + index,
+            fk_salary: String(salaireSelectionne.value.salaire_id),
+            datepaye: payload.datepaye,
+            datep: payload.datep,
+            amount: payload.amount,
+            label: payload.label
+          }
+          paiementsSalaireSelectionne.value.push(nouveauPaiementObj)
+          localPayments.push(nouveauPaiementObj)
+        }
+      })
+
+      localStorage.setItem(localPaymentsKey, JSON.stringify(localPayments))
+      nouveauxPaiements.value = [
+        { date: '', montant: 0 },
+        { date: '', montant: 0 }
+      ]
+      alert('Paiements enregistrés avec succès.')
     }
   } catch (e) {
     console.error('Erreur lors de l\'enregistrement du paiement :', e)
