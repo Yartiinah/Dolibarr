@@ -10,6 +10,7 @@ import HolidaysView from '../views/Backoffice/HolidaysView.vue'
 //hoany frontoffice
 import ListeSalariesView from '../views/Frontoffice/ListeSalariesView.vue'
 import CreerSalaireView from '../views/Frontoffice/CreerSalaireView.vue'
+import CreerSalaireMajorationView from '../views/Frontoffice/CreerSalaireMajorationView.vue'
 
 
 const routes = [
@@ -54,6 +55,12 @@ const routes = [
   path: '/front/payer',
   name: 'FrontPayer',
   component: CreerSalaireView,
+  meta: { requiresAuth: true }
+},
+{
+  path: '/front/payerMajoration',
+  name: 'FrontPayerMajoration',
+  component: CreerSalaireMajorationView,
   meta: { requiresAuth: true }
 }
 ]

@@ -8,6 +8,9 @@
       <router-link to="/front/payer" class="menu-item" active-class="active">
         Créer & Payer Salaire
       </router-link>
+       <router-link to="/front/payerMajoration" class="menu-item" active-class="active">
+        Generer salaire et Majoration
+      </router-link>
       <router-link to="/Dashboard" class="menu-item back-link">
         Retour Dashboard GRH
       </router-link>
